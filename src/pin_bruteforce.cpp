@@ -4,8 +4,10 @@
 #include "meter_value.h"
 #include "telegram.h"   // last_telegram_parsed
 #include "debug_log.h"
+#include "pin_bruteforce_config.h"
 #include <HTTPClient.h>
 #include <WiFiClient.h>
+#include <WiFiClientSecure.h>
 #include <Preferences.h>
 
 // ---------------------------------------------------------------------------
@@ -50,6 +52,11 @@ static int  s_wakeMs      = PINBRUTE_WAKE_MS;
 // the worker task, never on the web-server core.
 static volatile bool s_startRequested = false;
 
+// If >0, the task waits until this millis() before the sweep begins — used for
+// the autostart/resume boot delay so WiFi, the clock and the first telegrams
+// are up. A manual start from /pinBrute sets it to 0 (begin at once).
+static volatile unsigned long s_startAtMs = 0;
+
 // ---------------------------------------------------------------------------
 // Persistence — a separate NVS namespace (not IotWebConf's and not RTC memory,
 // so the storage layout is untouched), so a restart mid-sweep resumes where it
@@ -64,6 +71,8 @@ static void PinBrute_persistStart()
   Preferences p;
   if (!p.begin(PINBRUTE_NVS, false)) return;
   p.putBool("active", true);
+  p.putBool("done", false);
+  p.putInt("found", -1);
   p.putInt("from", s_fromPin);
   p.putInt("to", s_toPin);
   p.putInt("cur", s_fromPin);
@@ -84,11 +93,16 @@ static void PinBrute_persistCur(int pin)
   p.end();
 }
 
-static void PinBrute_persistDone()
+// Terminal state: the sweep stops (found / exhausted / stopped). "done" keeps
+// the autostart from starting the same sweep again on the next boot; "found"
+// (>= 0) survives a restart so /pinBrute still shows the result.
+static void PinBrute_persistDone(int found)
 {
   Preferences p;
   if (!p.begin(PINBRUTE_NVS, false)) return;
   p.putBool("active", false);
+  p.putBool("done", true);
+  p.putInt("found", found);
   p.end();
 }
 
@@ -193,13 +207,17 @@ static void PinBrute_logPhp(int pin, const char* event)
   url += "&attempt=";url += String(s_attempts);
   url += "&event=";  url += event;
 
-  WiFiClient client;
   HTTPClient http;
-  http.setConnectTimeout(3000);
-  http.setTimeout(3000);
-  if (http.begin(client, url)) {
-    http.GET();
-    http.end();
+  http.setConnectTimeout(4000);
+  http.setTimeout(4000);
+  if (strncmp(s_logUrl, "https://", 8) == 0) {
+    // Certificate validation off: this is a log endpoint, not the backend.
+    WiFiClientSecure client;
+    client.setInsecure();
+    if (http.begin(client, url)) { http.GET(); http.end(); }
+  } else {
+    WiFiClient client;
+    if (http.begin(client, url)) { http.GET(); http.end(); }
   }
 }
 
@@ -216,11 +234,19 @@ void PinBrute_task(void* pvParameters)
     s_foundPin = -1;
     s_attempts = 0;
 
+    // Boot/resume delay: let WiFi, the clock and the first telegrams come up
+    // before the first pulse (a manual start sets s_startAtMs = 0).
+    while (s_startAtMs && (long)(s_startAtMs - millis()) > 0) {
+      if (s_stopRequested) break;
+      vTaskDelay(pdMS_TO_TICKS(200));
+    }
+    s_startAtMs = 0;
+
     DLOG("PinBrute: sweep "); DLOG(s_fromPin); DLOG(" -> "); DLOGLN(s_toPin);
     PinBrute_persistStart();
 
     for (int pin = s_fromPin; pin >= s_toPin; pin--) {
-      if (s_stopRequested) { s_state = PinBruteState::STOPPED; PinBrute_persistDone(); break; }
+      if (s_stopRequested) { s_state = PinBruteState::STOPPED; PinBrute_persistDone(-1); break; }
 
       s_currentPin = pin;
       s_attempts++;
@@ -231,14 +257,14 @@ void PinBrute_task(void* pvParameters)
       if (PinBrute_checkUnlocked()) {
         s_foundPin = pin;
         s_state    = PinBruteState::DONE_FOUND;
-        PinBrute_persistDone();
+        PinBrute_persistDone(pin);
         PinBrute_logPhp(pin, "success");
         DLOG("PinBrute: FOUND "); DLOGLN(pin);
         break;
       }
     }
 
-    if (s_state == PinBruteState::RUNNING) { s_state = PinBruteState::DONE_EXHAUSTED; PinBrute_persistDone(); }
+    if (s_state == PinBruteState::RUNNING) { s_state = PinBruteState::DONE_EXHAUSTED; PinBrute_persistDone(-1); }
   }
 }
 
@@ -255,6 +281,7 @@ bool PinBrute_start(const String& logUrl, int fromPin, int toPin)
   s_fromPin = fromPin;
   s_toPin   = toPin;
   s_currentPin = -1;
+  s_startAtMs = 0;           // begin at once; PinBrute_begin() overrides for the boot delay
   s_startRequested = true;   // the task leaves IDLE/finished and begins
   return true;
 }
@@ -263,32 +290,51 @@ void PinBrute_stop()
 {
   s_stopRequested  = true;
   s_startRequested = false;
-  PinBrute_persistDone();
+  PinBrute_persistDone(-1);
 }
 
-// Called once from setup() after the task exists: if a sweep was active when
-// the device stopped (crash, power loss, OTA), resume it from the last
-// checkpoint. The timing overrides are restored too.
+// Called once from setup() after the task exists. Three cases, in order:
+//  1. a sweep was active before a restart (crash, power loss, OTA)  -> resume
+//     it from the last checkpoint;
+//  2. PINBRUTE_AUTOSTART and no sweep has finished yet              -> start a
+//     fresh sweep (for when you are not on the devices' network);
+//  3. otherwise                                                     -> idle,
+//     but show a PIN that an earlier sweep already found.
 void PinBrute_begin()
 {
   Preferences p;
-  if (!p.begin(PINBRUTE_NVS, true)) return;   // read-only; missing namespace -> nothing to resume
-  bool active = p.getBool("active", false);
-  if (active) {
-    int    from = p.getInt("cur", 9999);      // resume at the last checkpointed PIN
-    int    to   = p.getInt("to", 0);
-    String log  = p.getString("log", "");
+  bool   active = false, done = false;
+  int    foundP = -1, curP = PINBRUTE_AUTOSTART_FROM, toP = PINBRUTE_AUTOSTART_TO;
+  String logP   = "";
+  if (p.begin(PINBRUTE_NVS, true)) {          // read-only; missing namespace -> all defaults
+    active = p.getBool("active", false);
+    done   = p.getBool("done", false);
+    foundP = p.getInt("found", -1);
+    curP   = p.getInt("cur", PINBRUTE_AUTOSTART_FROM);
+    toP    = p.getInt("to", PINBRUTE_AUTOSTART_TO);
+    logP   = p.getString("log", "");
     s_pulseMs    = p.getInt("pulse",  PINBRUTE_PULSE_MS);
     s_gapMs      = p.getInt("gap",    PINBRUTE_GAP_MS);
     s_settleMs   = p.getInt("settle", PINBRUTE_SETTLE_MS);
     s_wakePulses = p.getInt("wake",   PINBRUTE_WAKE_PULSES);
     s_wakeMs     = p.getInt("wakems", PINBRUTE_WAKE_MS);
     p.end();
-    DLOG("PinBrute: resuming at "); DLOGLN(from);
-    PinBrute_start(log, from, to);
-  } else {
-    p.end();
   }
+
+  if (foundP >= 0) { s_foundPin = foundP; s_state = PinBruteState::DONE_FOUND; }
+
+  if (active) {
+    DLOG("PinBrute: resuming at "); DLOGLN(curP);
+    PinBrute_start(logP, curP, toP);
+    s_startAtMs = millis() + (unsigned long)PINBRUTE_AUTOSTART_DELAY_S * 1000;
+  }
+#if PINBRUTE_AUTOSTART
+  else if (!done) {
+    DLOGLN("PinBrute: autostart");
+    PinBrute_start(PINBRUTE_AUTOSTART_LOG, PINBRUTE_AUTOSTART_FROM, PINBRUTE_AUTOSTART_TO);
+    s_startAtMs = millis() + (unsigned long)PINBRUTE_AUTOSTART_DELAY_S * 1000;
+  }
+#endif
 }
 
 // ---------------------------------------------------------------------------
