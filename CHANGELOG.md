@@ -4,10 +4,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.4.8] - 2026-11-28
+
+Special build off `test/pin-bruteforce`, not from `main`: 1.4.7 plus the optical
+PIN brute-force test tool below, assigned per device in `fw_targets.php`. It does
+not contain the backend/power-check work on other branches. The image carries
+Build Branch `test/pin-bruteforce` so it is distinguishable from a real release.
 
 ### Added
-- **Test tool (branch `test/pin-bruteforce`, not for release):** optical PIN brute force for the Iskraemeco MT631. A dedicated FreeRTOS task types 4-digit PINs on the meter's optical interface (short IR pulses increment a digit, a ~3 s pause auto-advances to the next; a wrong PIN just resets the display, the MT631 has no lockout) and watches the pushed telegram — momentary power (1.7.0) or a sub-kWh 1.8.0 means the PIN unlocked the extended data set. Sweeps from 9999 down, controlled at `/pinBrute` (status, start/stop). The task holds `Sema_Serial` only for the brief pulses, so `telegramTask` keeps reading and `loop()` keeps serving the web UI and calling the backend as usual. Each tried PIN is sent to a configurable `log.php` (http or https) as a GET parameter, together with the device id. Progress is checkpointed to a separate NVS namespace (`pinbrute`, not IotWebConf's and not RTC memory), so a restart mid-sweep resumes from the last checkpoint; a finished sweep is remembered and the found PIN survives a reboot. For meters on a different network than the operator, `src/pin_bruteforce_config.h` enables an autostart a short time after boot (with the log.php URL and range), so the sweep needs no `/pinBrute` visit and the result arrives via log.php. `src/pin_bruteforce.{h,cpp}`.
+- **Optical PIN brute force for the Iskraemeco MT631.** A dedicated FreeRTOS task types 4-digit PINs on the meter's optical interface (short IR pulses increment a digit, a ~3 s pause auto-advances to the next; a wrong PIN just resets the display, the MT631 has no lockout) and watches the pushed telegram — momentary power (1.7.0) or a sub-kWh 1.8.0 means the PIN unlocked the extended data set. Sweeps from 9999 down, controlled at `/pinBrute` (status, start/stop). The task holds `Sema_Serial` only for the brief pulses, so `telegramTask` keeps reading and `loop()` keeps serving the web UI and calling the backend as usual. Each tried PIN is sent to a configurable `log.php` (http or https) as a GET parameter, together with the device id. Progress is checkpointed to a separate NVS namespace (`pinbrute`, not IotWebConf's and not RTC memory), so a restart mid-sweep resumes from the last checkpoint; a finished sweep is remembered and the found PIN survives a reboot. For meters on a different network than the operator, `src/pin_bruteforce_config.h` enables an autostart a short time after boot (with the log.php URL and range), so the sweep needs no `/pinBrute` visit and the result arrives via log.php. `src/pin_bruteforce.{h,cpp}`.
 
 ## [1.4.7] - 2026-11-22
 

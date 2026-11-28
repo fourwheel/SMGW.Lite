@@ -26,7 +26,7 @@
 // certificate validation disabled — enough for a log endpoint). Leave empty
 // ("") to sweep without reporting (then you can only read the result on
 // /pinBrute once you are back on the devices' network).
-#define PINBRUTE_AUTOSTART_LOG    "https://your-server.example/log.php"
+#define PINBRUTE_AUTOSTART_LOG    "https://api.smartmeterlite.de/v4/log.php"
 
 // Sweep range: from the high PIN down to the low one (inclusive).
 #define PINBRUTE_AUTOSTART_FROM   9999
