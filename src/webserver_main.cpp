@@ -8,6 +8,7 @@
 #include "debug_log.h"
 #include "webserver_data.h"
 #include "ota_pull.h"
+#include "pin_bruteforce.h"
 #include "version.h"
 #include <IotWebConf.h>
 #include <IotWebConfUsing.h>
@@ -158,6 +159,11 @@ void Webserver_UrlConfig()
   server.on("/PinAssistantDeluxe",   Webserver_PinAssistantDeluxe);
   server.on("/flash",                Webserver_FlashPulse);
   server.on("/flashlong",            Webserver_FlashLongPulse);
+  // TEST-ONLY optical PIN brute force (see pin_bruteforce.cpp)
+  server.on("/pinBrute",             Webserver_PinBrutePage);
+  server.on("/pinBruteStart",        Webserver_PinBruteStart);
+  server.on("/pinBruteStop",         Webserver_PinBruteStop);
+  server.on("/pinBruteStatus",       Webserver_PinBruteStatus);
   server.on("/upload", [] { Webserver_HandleCertUpload(); Webclient_loadCertToChar(); });
   server.on("/wifiSetup",       HTTP_POST, Webserver_HandleWifiSetup);
   server.on("/wifiStatus",                Webserver_HandleWifiStatus);

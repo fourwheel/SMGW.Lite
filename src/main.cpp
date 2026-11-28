@@ -51,6 +51,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "sensors.h"
 #include "webserver_backend.h"
 #include "supervisor.h"
+#include "pin_bruteforce.h"
 
 #include "build_info.h"
 const String BUILD_TIMESTAMP = String(BUILD_TIMESTAMP_STR);
@@ -408,6 +409,11 @@ void setup()
   // loop() must not be able to starve the supervisor.
   g_loop_heartbeat = millis();
   xTaskCreate(supervisorTask, "Supervisor", 4096, NULL, 4, NULL); // 4 KB: the NVS write before a restart needs more than 2 KB
+
+  // TEST-ONLY optical PIN brute force. Idles until started from /pinBrute; a
+  // sweep that was running before a restart resumes from its last checkpoint.
+  xTaskCreate(PinBrute_task, "PinBrute", 8192, NULL, 1, NULL); // 8 KB: headroom for the plain-HTTP log.php GET (HTTPClient)
+  PinBrute_begin();
 }
 
 void OTA_setup()
