@@ -16,7 +16,11 @@
 // with the range changed) — see pin_bruteforce.cpp.
 // ---------------------------------------------------------------------------
 
+// Overridable from the build command (e.g. -DPINBRUTE_AUTOSTART=0) so a
+// boot/backend test can flash an autostart-off binary without editing this file.
+#ifndef PINBRUTE_AUTOSTART
 #define PINBRUTE_AUTOSTART        1
+#endif
 
 // Where each tried PIN is reported. http:// or https:// (https is sent with
 // certificate validation disabled — enough for a log endpoint). Leave empty
