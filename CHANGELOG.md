@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.10] - 2026-11-29
+
+Special build off `test/pin-bruteforce`, not from `main` (see 1.4.8).
+
+### Changed
+- PIN brute force: the sweep now runs **ascending and wraps around**, starting at a configurable PIN (`PINBRUTE_AUTOSTART_START`, default 5000) and covering all 10000 — e.g. 5000 → 9999, then 0000 → 4999. Replaces the previous descending-from-9999 order. `/pinBruteStart` takes `start` instead of `from`/`to`; the `/pinBrute` page and status (`start`, `total` fixed at 10000) follow. The 300 ms pulse fix from 1.4.9 (verified on a real MT631) stays.
+- The NVS namespace was bumped (`pinbrute2` → `pinbrute3`) so devices start a fresh ascending sweep instead of resuming an older one, and the checkpoint now stores the sweep index rather than the PIN.
+
 ## [1.4.9] - 2026-11-29
 
 Special build off `test/pin-bruteforce`, not from `main` (see 1.4.8).

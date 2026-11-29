@@ -33,9 +33,11 @@ void PinBrute_task(void* pvParameters);
 // after the task has been created).
 void PinBrute_begin();
 
-// Begin a sweep from fromPin down to toPin (inclusive). logUrl may be empty.
-// A sweep already running is replaced. Returns false on an invalid range.
-bool PinBrute_start(const String& logUrl, int fromPin, int toPin);
+// Begin an ascending wrap-around sweep over all 10000 PINs starting at startPin
+// (startPin, startPin+1, ... 9999, 0000, ... startPin-1). startIdx is the resume
+// index (0 = from the beginning). logUrl may be empty. A running sweep is
+// replaced. Returns false on an invalid argument.
+bool PinBrute_start(const String& logUrl, int startPin, long startIdx = 0);
 
 // Ask the running sweep to stop (picked up between attempts).
 void PinBrute_stop();

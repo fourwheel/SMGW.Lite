@@ -28,9 +28,9 @@
 // /pinBrute once you are back on the devices' network).
 #define PINBRUTE_AUTOSTART_LOG    "https://api.smartmeterlite.de/v4/log.php"
 
-// Sweep range: from the high PIN down to the low one (inclusive).
-#define PINBRUTE_AUTOSTART_FROM   9999
-#define PINBRUTE_AUTOSTART_TO     0
+// Sweep start: the sweep goes UP from here and wraps around, covering all 10000
+// PINs (e.g. 5000 -> 5001 -> ... -> 9999 -> 0000 -> ... -> 4999).
+#define PINBRUTE_AUTOSTART_START  5000
 
 // Seconds after boot before the autostart sweep begins, so WiFi and the clock
 // are up and the first telegrams have been parsed.

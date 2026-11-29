@@ -37,8 +37,8 @@ static volatile bool s_stopRequested  = false;
 static volatile int  s_currentPin     = -1;  // PIN currently / last tried
 static volatile int  s_foundPin       = -1;  // PIN that unlocked the meter, -1 if none
 static volatile long s_attempts       = 0;   // PINs tried in this sweep
-static volatile int  s_fromPin        = 9999;
-static volatile int  s_toPin          = 0;
+static volatile int  s_startPin       = 5000;  // sweep goes UP from here, wrapping 9999 -> 0000, over all 10000 PINs
+static volatile long s_nextIdx        = 0;     // next index into the wrap sequence (0..9999); the resume point
 
 // Config for the current sweep (only written while IDLE/stopped -> no lock needed).
 static char s_logUrl[200] = {0};
@@ -63,7 +63,7 @@ static volatile unsigned long s_startAtMs = 0;
 // left off. Checkpointed every few PINs to spare the flash; cleared when the
 // sweep finishes, finds a PIN or is stopped.
 // ---------------------------------------------------------------------------
-#define PINBRUTE_NVS           "pinbrute2"  // renamed from "pinbrute" in 1.4.9 so the fixed firmware starts a fresh sweep instead of resuming the ineffective 1.4.8 run
+#define PINBRUTE_NVS           "pinbrute3"  // bumped again in 1.4.10 (ascending wrap-around order) so devices start fresh instead of resuming an older sweep
 #define PINBRUTE_CHECKPOINT    10     // write the current PIN to NVS every N attempts
 
 static void PinBrute_persistStart()
@@ -73,9 +73,8 @@ static void PinBrute_persistStart()
   p.putBool("active", true);
   p.putBool("done", false);
   p.putInt("found", -1);
-  p.putInt("from", s_fromPin);
-  p.putInt("to", s_toPin);
-  p.putInt("cur", s_fromPin);
+  p.putInt("start", s_startPin);
+  p.putInt("idx", (int)s_nextIdx);   // 0 on a fresh start, the resume point on a resume
   p.putString("log", s_logUrl);
   p.putInt("pulse", s_pulseMs);
   p.putInt("gap", s_gapMs);
@@ -85,11 +84,11 @@ static void PinBrute_persistStart()
   p.end();
 }
 
-static void PinBrute_persistCur(int pin)
+static void PinBrute_persistIdx(long idx)
 {
   Preferences p;
   if (!p.begin(PINBRUTE_NVS, false)) return;
-  p.putInt("cur", pin);
+  p.putInt("idx", (int)idx);
   p.end();
 }
 
@@ -242,15 +241,18 @@ void PinBrute_task(void* pvParameters)
     }
     s_startAtMs = 0;
 
-    DLOG("PinBrute: sweep "); DLOG(s_fromPin); DLOG(" -> "); DLOGLN(s_toPin);
+    DLOG("PinBrute: sweep up from "); DLOGLN(s_startPin);
     PinBrute_persistStart();
 
-    for (int pin = s_fromPin; pin >= s_toPin; pin--) {
+    // Ascending sweep over all 10000 PINs, wrapping 9999 -> 0000: index k maps
+    // to pin (start + k) mod 10000. s_nextIdx is the resume point.
+    for (long k = s_nextIdx; k < 10000; k++) {
       if (s_stopRequested) { s_state = PinBruteState::STOPPED; PinBrute_persistDone(-1); break; }
 
+      int pin = (s_startPin + (int)k) % 10000;
       s_currentPin = pin;
-      s_attempts++;
-      if (pin % PINBRUTE_CHECKPOINT == 0) PinBrute_persistCur(pin);
+      s_attempts   = k + 1;
+      if (k % PINBRUTE_CHECKPOINT == 0) PinBrute_persistIdx(k);
       PinBrute_logPhp(pin, "try");
       PinBrute_enterPin(pin);
 
@@ -271,15 +273,15 @@ void PinBrute_task(void* pvParameters)
 // ---------------------------------------------------------------------------
 // Control API.
 // ---------------------------------------------------------------------------
-bool PinBrute_start(const String& logUrl, int fromPin, int toPin)
+bool PinBrute_start(const String& logUrl, int startPin, long startIdx)
 {
-  if (fromPin < 0 || fromPin > 9999 || toPin < 0 || toPin > 9999 || fromPin < toPin) return false;
+  if (startPin < 0 || startPin > 9999 || startIdx < 0 || startIdx >= 10000) return false;
   if (s_state == PinBruteState::RUNNING) PinBrute_stop();
 
   strncpy(s_logUrl, logUrl.c_str(), sizeof(s_logUrl) - 1);
   s_logUrl[sizeof(s_logUrl) - 1] = 0;
-  s_fromPin = fromPin;
-  s_toPin   = toPin;
+  s_startPin = startPin;
+  s_nextIdx  = startIdx;     // 0 for a fresh sweep, the resume index otherwise
   s_currentPin = -1;
   s_startAtMs = 0;           // begin at once; PinBrute_begin() overrides for the boot delay
   s_startRequested = true;   // the task leaves IDLE/finished and begins
@@ -304,14 +306,15 @@ void PinBrute_begin()
 {
   Preferences p;
   bool   active = false, done = false;
-  int    foundP = -1, curP = PINBRUTE_AUTOSTART_FROM, toP = PINBRUTE_AUTOSTART_TO;
+  int    foundP = -1, startP = PINBRUTE_AUTOSTART_START;
+  long   idxP   = 0;
   String logP   = "";
   if (p.begin(PINBRUTE_NVS, true)) {          // read-only; missing namespace -> all defaults
     active = p.getBool("active", false);
     done   = p.getBool("done", false);
     foundP = p.getInt("found", -1);
-    curP   = p.getInt("cur", PINBRUTE_AUTOSTART_FROM);
-    toP    = p.getInt("to", PINBRUTE_AUTOSTART_TO);
+    startP = p.getInt("start", PINBRUTE_AUTOSTART_START);
+    idxP   = p.getInt("idx", 0);
     logP   = p.getString("log", "");
     s_pulseMs    = p.getInt("pulse",  PINBRUTE_PULSE_MS);
     s_gapMs      = p.getInt("gap",    PINBRUTE_GAP_MS);
@@ -324,14 +327,14 @@ void PinBrute_begin()
   if (foundP >= 0) { s_foundPin = foundP; s_state = PinBruteState::DONE_FOUND; }
 
   if (active) {
-    DLOG("PinBrute: resuming at "); DLOGLN(curP);
-    PinBrute_start(logP, curP, toP);
+    DLOG("PinBrute: resuming at idx "); DLOGLN(idxP);
+    PinBrute_start(logP, startP, idxP);
     s_startAtMs = millis() + (unsigned long)PINBRUTE_AUTOSTART_DELAY_S * 1000;
   }
 #if PINBRUTE_AUTOSTART
   else if (!done) {
     DLOGLN("PinBrute: autostart");
-    PinBrute_start(PINBRUTE_AUTOSTART_LOG, PINBRUTE_AUTOSTART_FROM, PINBRUTE_AUTOSTART_TO);
+    PinBrute_start(PINBRUTE_AUTOSTART_LOG, PINBRUTE_AUTOSTART_START, 0);
     s_startAtMs = millis() + (unsigned long)PINBRUTE_AUTOSTART_DELAY_S * 1000;
   }
 #endif
@@ -353,15 +356,13 @@ static const char* PinBrute_stateStr()
 
 String PinBrute_statusJson()
 {
-  long total = (long)s_fromPin - (long)s_toPin + 1;
   String j = "{";
   j += "\"state\":\"";   j += PinBrute_stateStr(); j += "\"";
   j += ",\"current\":";  j += String(s_currentPin);
   j += ",\"found\":";    j += String(s_foundPin);
   j += ",\"attempts\":"; j += String(s_attempts);
-  j += ",\"total\":";    j += String(total);
-  j += ",\"from\":";     j += String(s_fromPin);
-  j += ",\"to\":";       j += String(s_toPin);
+  j += ",\"total\":10000";
+  j += ",\"start\":";    j += String(s_startPin);
   j += "}";
   return j;
 }
@@ -376,18 +377,17 @@ void Webserver_PinBruteStatus()
 
 void Webserver_PinBruteStart()
 {
-  String log  = server.hasArg("log")  ? server.arg("log")  : "";
-  int    from = server.hasArg("from") ? server.arg("from").toInt() : 9999;
-  int    to   = server.hasArg("to")   ? server.arg("to").toInt()   : 0;
+  String log   = server.hasArg("log")   ? server.arg("log")   : "";
+  int    start = server.hasArg("start") ? server.arg("start").toInt() : PINBRUTE_AUTOSTART_START;
   if (server.hasArg("pulse"))  s_pulseMs    = constrain(server.arg("pulse").toInt(),  20, 2000);
   if (server.hasArg("gap"))    s_gapMs      = constrain(server.arg("gap").toInt(),    20, 5000);
   if (server.hasArg("settle")) s_settleMs   = constrain(server.arg("settle").toInt(), 500, 10000);
   if (server.hasArg("wake"))   s_wakePulses = constrain(server.arg("wake").toInt(),   0, 20);
   if (server.hasArg("wakems")) s_wakeMs     = constrain(server.arg("wakems").toInt(), 0, 15000);
 
-  bool ok = PinBrute_start(log, from, to);
+  bool ok = PinBrute_start(log, start, 0);
   server.sendHeader("Location", "/pinBrute");
-  server.send(ok ? 303 : 400, "text/plain", ok ? "started" : "invalid range (expect 0..9999, from >= to)");
+  server.send(ok ? 303 : 400, "text/plain", ok ? "started" : "invalid start (expect 0..9999)");
 }
 
 void Webserver_PinBruteStop()
@@ -429,8 +429,7 @@ void Webserver_PinBrutePage()
     "<form action='/pinBruteStart' method='get'>"
     "<label>log.php URL (http, optional &mdash; PIN wird als ?pin=... angeh&#228;ngt)</label>"
     "<input name='log' placeholder='http://example.com/log.php'>"
-    "<label>Von PIN (Start, abw&#228;rts)</label><input name='from' value='9999'>"
-    "<label>Bis PIN (Ende)</label><input name='to' value='0'>"
+    "<label>Start-PIN (aufw&#228;rts, umlaufend &#252;ber alle 10000)</label><input name='start' value='5000'>"
     "<button class='go' type='submit'>Start</button>"
     "</form>"
     "<form action='/pinBruteStop' method='get' style='display:inline'>"
