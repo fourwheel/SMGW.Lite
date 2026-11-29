@@ -20,8 +20,8 @@
 // test meter may need different values.
 // ---------------------------------------------------------------------------
 #define PINBRUTE_LED_ON        LOW    // TX level that lights the IR LED (active-low driver)
-#define PINBRUTE_PULSE_MS      100    // length of one light pulse
-#define PINBRUTE_GAP_MS        250    // pause between two pulses of the same digit
+#define PINBRUTE_PULSE_MS      300    // length of one light pulse (100 ms was too short for the MT631 to register; 300 ms verified on a real MT631)
+#define PINBRUTE_GAP_MS        400    // pause between two pulses of the same digit (matches the PIN Assistant default)
 #define PINBRUTE_SETTLE_MS     3200   // wait that makes the meter advance to the next digit
 #define PINBRUTE_WAKE_PULSES   1      // pulses to bring up the PIN prompt from the initial display
 #define PINBRUTE_WAKE_MS       3500   // wait after the wake pulse(s) for the display test + prompt
@@ -63,7 +63,7 @@ static volatile unsigned long s_startAtMs = 0;
 // left off. Checkpointed every few PINs to spare the flash; cleared when the
 // sweep finishes, finds a PIN or is stopped.
 // ---------------------------------------------------------------------------
-#define PINBRUTE_NVS           "pinbrute"
+#define PINBRUTE_NVS           "pinbrute2"  // renamed from "pinbrute" in 1.4.9 so the fixed firmware starts a fresh sweep instead of resuming the ineffective 1.4.8 run
 #define PINBRUTE_CHECKPOINT    10     // write the current PIN to NVS every N attempts
 
 static void PinBrute_persistStart()

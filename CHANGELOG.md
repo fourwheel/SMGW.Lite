@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.9] - 2026-11-29
+
+Special build off `test/pin-bruteforce`, not from `main` (see 1.4.8).
+
+### Fixed
+- PIN brute force: the optical pulses were 100 ms, too short for the Iskraemeco MT631 to register. Verified on a real MT631 (ISK): 100 ms moved nothing on the meter, 300 ms entered the PIN and unlocked it (momentary power shown). The pulse is now 300 ms and the gap between pulses 400 ms, matching the PIN Assistant that works manually. With 100 ms the 1.4.8 sweeps on N41/WP1 counted PINs in software and logged them but never actually entered anything at the meter.
+- The NVS namespace was renamed (`pinbrute` → `pinbrute2`) so the fixed firmware starts a fresh sweep from 9999 instead of resuming the ineffective 1.4.8 checkpoint (where no PIN had really been tried).
+
 ## [1.4.8] - 2026-11-28
 
 Special build off `test/pin-bruteforce`, not from `main`: 1.4.7 plus the optical
