@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.4.8] - 2026-12-03
 
 ### Fixed
 - **Backend:** `index.php` converted the raw kWh values of TA0, TE0 and TA1 to 0.1 Wh only below a limit just above their meter readings (25,000 / 5,000 / 4,500). TA0 passed 25,000 kWh on 2026-11-14; from then on its values were stored unconverted and rejected as `meter_rollback`. The limit is now 1,000,000 for all three: below that a value can only be raw kWh (in 0.1 Wh it would be a meter below 100 kWh).
