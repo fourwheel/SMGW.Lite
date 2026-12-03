@@ -8,7 +8,7 @@
 #include "debug_log.h"
 #include "webserver_data.h"
 #include "ota_pull.h"
-#include "pin_bruteforce.h"
+#include "brute_patience.h"
 #include "version.h"
 #include <IotWebConf.h>
 #include <IotWebConfUsing.h>
@@ -159,11 +159,13 @@ void Webserver_UrlConfig()
   server.on("/PinAssistantDeluxe",   Webserver_PinAssistantDeluxe);
   server.on("/flash",                Webserver_FlashPulse);
   server.on("/flashlong",            Webserver_FlashLongPulse);
-  // TEST-ONLY optical PIN brute force (see pin_bruteforce.cpp)
-  server.on("/pinBrute",             Webserver_PinBrutePage);
-  server.on("/pinBruteStart",        Webserver_PinBruteStart);
-  server.on("/pinBruteStop",         Webserver_PinBruteStop);
-  server.on("/pinBruteStatus",       Webserver_PinBruteStatus);
+  // Brute Patience: optical PIN recovery for the operator's own meter (see brute_patience.cpp)
+  server.on("/brutePatience",        Webserver_BrutePatiencePage);
+  server.on("/brutePatienceStart",   Webserver_BrutePatienceStart);
+  server.on("/brutePatienceStop",    Webserver_BrutePatienceStop);
+  server.on("/brutePatiencePause",   Webserver_BrutePatiencePause);
+  server.on("/brutePatienceStatus",  Webserver_BrutePatienceStatus);
+  server.on("/brutePatienceTry",     Webserver_BrutePatienceTry);
   server.on("/upload", [] { Webserver_HandleCertUpload(); Webclient_loadCertToChar(); });
   server.on("/wifiSetup",       HTTP_POST, Webserver_HandleWifiSetup);
   server.on("/wifiStatus",                Webserver_HandleWifiStatus);

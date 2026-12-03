@@ -4,6 +4,67 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2026-12-02
+
+Special build off `test/pin-bruteforce`, not from `main` (see 1.4.8). First build
+that turns the test tool into a real, self-service feature; hence the minor bump.
+
+### Changed
+- **"PIN brute force" renamed to "Brute Patience"** throughout — files (`pin_bruteforce.{h,cpp}`, `pin_bruteforce_config.h` → `brute_patience.{h,cpp}`, `brute_patience_config.h`), symbols (`PinBrute_*`/`PINBRUTE_*` → `BrutePatience_*`/`BRUTEPAT_*`), the web route (`/pinBrute*` → `/brutePatience*`) and all UI text. The name makes clear this is a slow, patient, legitimate recovery of the operator's *own* PIN (a full sweep takes many hours), not an attack.
+- The sweep now starts **ascending from 0000** by default (`BRUTEPAT_AUTOSTART_START` 5000 → 0) and runs **five complete passes** before "exhausted" (`BRUTEPAT_EXTRA_PASSES` 2 → 4).
+- The NVS checkpoint is written **every 100 attempts** instead of every 10, to spare the flash over the long multi-pass run.
+- The per-telegram read window after a PIN was raised from **6 s to 10 s** (`BRUTEPAT_READWINDOW_MS`), giving a slow meter more time to send the telegram that proves the result before the attempt is treated as "silent / locked".
+- NVS namespace bumped (`pinbrute3` → `brutepat1`) so devices start the fresh 0000 sweep instead of resuming an older one.
+
+### Added
+- **Gated auto-start.** The sweep now auto-starts on boot **only when the attached meter looks like a locked Iskra meter** — a telegram has been read, the extended data set is still PIN-locked (only whole-kWh 1.8.0, no momentary power) and the manufacturer code is `ISK` (`BRUTEPAT_REQUIRE_MFR`). An already-unlocked meter, or a meter of another make, is left untouched (logged as code 9005). This is what lets the firmware ship widely without poking meters that don't need it.
+- **Manual PIN entry** in the web UI (`/brutePatienceTry?pin=NNNN`): a single operator-entered PIN is typed up to `BRUTEPAT_MANUAL_TRIES` (**2**) times, stopping as soon as it unlocks the meter. If a sweep is running it is briefly interrupted for the manual attempt and then continues from its unchanged position. The UI shows a live countdown for the attempt.
+- **Pause / resume.** A running sweep can be **paused** (`/brutePatiencePause`, state `paused`, logged as code 9007) instead of only stopped; pausing keeps its position (the NVS checkpoint), and it is resumed by starting from a PIN — the field is prefilled with the last tried PIN − 1 and can be edited. A paused sweep also resumes from its checkpoint after a restart.
+- **Authenticated, stored run logging** via the normal `Log_Add()` pipeline (new codes **9000** started, **9001** pass finished, **9002** exhausted, **9003** stopped, **9004** manual attempt, **9005** auto-start skipped, **9006** resumed, **9007** paused, **9008** unlocked on the first telegram after the PIN, **9009** unlocked only on the second/lagging telegram). Codes 9008/9009 make it visible whether the two-telegram read window is actually needed in the field. The found PIN is additionally encoded as **90000 + PIN** (90000..99999) so it is stored in `device_logs` and can be read back remotely from Grafana — unlike the `log.php` live trace, which is unauthenticated and may be answered with 403 (stored nowhere). `grafana/dashboards/log_query` knows the new codes.
+- A **redesigned status page** (`/brutePatience`) in the start-page style: a coloured status hero with a status icon (a rotating ⟳ while sweeping, ⏳ while checking a manual PIN, ✅ found / meter unlocked, ⏸ paused/ready), the controls at the top (manual PIN test, start / pause / resume), the number of **tested PINs**, the current **pass (x / 5)** and an **estimated time remaining (hours) for the current pass**. On an unlocked meter the controls are hidden (nothing to do). The start-page PIN/INF tile also reflects a running sweep and offers the manual PIN test.
+- A **meter-compatibility banner** on `/brutePatience`: once a telegram has been read it shows **green** ("Iskra-Zähler erkannt – kompatibel") for a matching Iskra meter, and a **red warning** otherwise ("Kein Iskra-Zähler erkannt … Nutzung nicht empfohlen"), making clear the feature is meant for Iskra meters. The status JSON gained `iskra` and `haveTel` flags for this.
+
+### Backend
+- The device now reports its **full local IPv4** (e.g. `192.168.0.3`) in the `IP` parameter instead of only the last octet. The firmware no longer keeps a shared `IPlastOctet`/`deviceIP` global; the backend client builds the address from `WiFi.localIP()` where it sends it. `config.php` stores the full address in a new `clients.ip_address` column and keeps `ip_last_octet` populated (derived from the IP) so the Grafana "Konfig Troubleshooting" panel and devices still on older firmware keep working unchanged. Requires the migration `ALTER TABLE clients ADD COLUMN ip_address VARCHAR(15) NULL AFTER ip_last_octet;` (see `database_setup.md`).
+
+## [1.4.15] - 2026-12-01
+
+Special build off `test/pin-bruteforce`, not from `main` (see 1.4.8).
+
+### Added
+- PIN brute force: after a full pass finishes without a hit, the sweep now runs **`PINBRUTE_EXTRA_PASSES` more full passes** (default **2**, i.e. three complete passes in total) before it reports "exhausted". A rare single mis-entry could skip the real PIN once; repeating the whole range makes that miss vanishingly unlikely (its probability is taken to the power of the pass count). A found PIN still stops immediately. The remaining-passes count is kept in NVS (`passes`), so a restart mid-run does not reset it; a device still on the pre-1.4.15 NVS layout has no `passes` key and picks up the default, so the N41/WP1 devices that are mid-sweep will run two more complete passes after their current one.
+
+## [1.4.14] - 2026-12-01
+
+Special build off `test/pin-bruteforce`, not from `main` (see 1.4.8).
+
+### Changed
+- PIN brute force: the unlock check now reads **two** telegrams after a PIN and accepts the PIN if **either** of them looks unlocked, instead of requiring the first telegram to already look unlocked (and two consecutive ones to confirm). After the correct PIN the meter may send one more "locked" (short) telegram before it switches to the extended data set; the old check would have treated that lagging telegram as a failure and missed the real PIN. This transition never occurs on the always-unlocked P1N endurance meter, so it could not be caught there. Cost: a wrong PIN now waits for two telegrams instead of one (a few seconds more per attempt). Trade-off: no more "consecutive" confirmation, but a locked MT631 never looks unlocked (no momentary power, whole-kWh 1.8.0), so a false positive just stops the sweep with a candidate PIN that a quick manual check rules out — far cheaper than silently missing the real one.
+
+## [1.4.13] - 2026-11-30
+
+Special build off `test/pin-bruteforce`, not from `main` (see 1.4.8).
+
+### Changed
+- PIN brute force: `PINBRUTE_PRIME_PULSES` now defaults to **1** — the first-digit fix (1.4.12) is on by default, since all the MT631/ISK test meters need it.
+- Added a one-time resume correction `PINBRUTE_RESUME_START_OVERRIDE` (build flag, normally undefined). A device that already ran the buggy sweep actually entered PINs 1000 lower than logged (first digit −1 == −1000), so it has validly tested meter-PINs `4000 … (logged−1000)`. Flashing the fixed firmware with `-DPINBRUTE_RESUME_START_OVERRIDE=4000` keeps each device's own checkpoint but continues the sweep from start 4000, so the meter sequence carries on seamlessly from where it really was and covers exactly the still-untested PINs — no restart, no re-testing of 4000…7500, no gap. Used for the N41/WP1 corrective reflash.
+
+## [1.4.12] - 2026-11-30
+
+Special build off `test/pin-bruteforce`, not from `main` (see 1.4.8).
+
+### Fixed
+- PIN brute force: the **first PIN digit was entered one too low** (e.g. 5015 was typed into the meter as 4015), confirmed live on a real MT631 via the P1N endurance image. Cause: after the autonomous wake pulse brings up the PIN prompt, the meter swallows the first increment pulse of the first digit. The manual PIN assistant never saw this because it needs no wake pulse (the prompt is already up). Fix: send configurable **priming pulse(s)** (`PINBRUTE_PRIME_PULSES`, also settable live per sweep via the `prime` query arg on `/pinBruteStart`) right after the wake to absorb the swallowed pulse, so every digit is entered faithfully. This bug affected all autonomous sweeps (N41/WP1 included) — any PIN was tried with the wrong leading digit, which likely explains why no hit was found.
+
+## [1.4.11] - 2026-11-30
+
+Special build off `test/pin-bruteforce`, not from `main` (see 1.4.8).
+
+### Added
+- PIN brute force: an **endurance / stability test mode** (`PINBRUTE_ENDURANCE`, default off). On a meter whose PIN is already active the unlock check is always positive, so a normal sweep would "find" the PIN on the first attempt and stop. With endurance mode on, the unlock result is ignored and the sweep plays through all 10000 attempts, so the optical PIN entry can be verified to run stably over thousands of PINs. The endurance build uses its own NVS namespace (`pinbruteE`), so a device always starts a fresh full pass when first flashed with it.
+- `PINBRUTE_LOG_ID` (default empty): overrides the device id reported in the `log.php` calls, to tag a test device without reconfiguring it.
+- Device-0.3 stability image built with `PINBRUTE_ENDURANCE=1` and `PINBRUTE_LOG_ID="P1N"`: it autostarts, enters all 10000 PINs over the optical interface and reports every attempt to `log.php` as `id=P1N` (no `event=success`, since success is ignored). Follow it in the server logs; one full pass is ~100 h.
+
 ## [1.4.10] - 2026-11-29
 
 Special build off `test/pin-bruteforce`, not from `main` (see 1.4.8).

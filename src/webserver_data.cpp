@@ -6,6 +6,7 @@
 #include "html_style.h"
 #include "debug_log.h"
 #include "time_utils.h"
+#include "brute_patience.h"
 #include <ArduinoJson.h>
 
 // ---------------------------------------------------------------------------
@@ -514,6 +515,11 @@ void Webserver_ShowLastMeterValue()
     jsonDoc["mystrom_power"]   = myStrom_power();
     jsonDoc["mystrom_ago_min"] = myStrom_ago_min();
   }
+  // Brute Patience: so the start-page PIN/INF tile can show a running sweep.
+  jsonDoc["bp_running"]  = BrutePatience_isRunning();
+  jsonDoc["bp_manual"]   = BrutePatience_isManual();
+  jsonDoc["bp_attempts"] = BrutePatience_attempts();
+  jsonDoc["bp_pin"]      = BrutePatience_currentPin();
 
   String jsonResponse;
   serializeJson(jsonDoc, jsonResponse);

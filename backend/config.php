@@ -103,13 +103,25 @@ function update_client_endpoint(string $id, ?string $wireframe = null, ?string $
     global $_link;
     $scheme   = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
     $endpoint = $scheme . '://' . ($_SERVER['HTTP_HOST'] ?? 'unknown') . ($_SERVER['SCRIPT_NAME'] ?? '');
-    $ip_raw   = isset($_GET['IP']) ? (int)$_GET['IP'] : -1;
-    $ip_octet = ($ip_raw >= 0 && $ip_raw <= 255) ? $ip_raw : null;
+    // IP param: current firmware sends the full IPv4 ("192.168.0.3"); older firmware
+    // sends only the last octet as an integer (0..255). Accept both.
+    $ip_in    = isset($_GET['IP']) ? trim($_GET['IP']) : '';
+    $ip_full  = null;
+    $ip_octet = null;
+    if (filter_var($ip_in, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+        $ip_full  = $ip_in;
+        $parts    = explode('.', $ip_in);
+        $ip_octet = (int)end($parts);                 // keep ip_last_octet populated for compatibility
+    } elseif ($ip_in !== '' && ctype_digit($ip_in)) {
+        $o = (int)$ip_in;
+        if ($o >= 0 && $o <= 255) $ip_octet = $o;     // legacy firmware: octet only
+    }
 
     $sets   = ["endpoint = ?", "last_reading = NOW()"];
     $types  = "s";
     $params = [$endpoint];
 
+    if ($ip_full !== null)     { $sets[] = "ip_address = ?";    $types .= "s"; $params[] = $ip_full; }
     if ($ip_octet !== null)    { $sets[] = "ip_last_octet = ?"; $types .= "i"; $params[] = $ip_octet; }
     if ($wireframe !== null)   { $sets[] = "wireframe = ?";     $types .= "s"; $params[] = $wireframe; }
     if ($fw_version !== null)  { $sets[] = "fw_version = ?";    $types .= "s"; $params[] = $fw_version; }
