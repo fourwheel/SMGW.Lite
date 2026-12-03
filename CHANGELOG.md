@@ -4,6 +4,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2026-12-03
+
+First release that turns the former test-only PIN tool into a real, self-service
+feature (hence the minor bump). Rolls up all the brute-force/Brute Patience
+development builds and includes the 1.4.8 backend power-check fixes.
+
+### Changed
+- **"PIN brute force" renamed to "Brute Patience"** throughout — files (`pin_bruteforce.{h,cpp}`, `pin_bruteforce_config.h` → `brute_patience.{h,cpp}`, `brute_patience_config.h`), symbols (`PinBrute_*`/`PINBRUTE_*` → `BrutePatience_*`/`BRUTEPAT_*`), the web route (`/pinBrute*` → `/brutePatience*`) and all UI text. The name makes clear this is a slow, patient, legitimate recovery of the operator's *own* PIN (a full sweep takes many hours), not an attack.
+- The sweep now starts **ascending from 0000** by default (`BRUTEPAT_AUTOSTART_START` 5000 → 0) and runs **five complete passes** before "exhausted" (`BRUTEPAT_EXTRA_PASSES` 2 → 4).
+- The NVS checkpoint is written **every 100 attempts** instead of every 10, to spare the flash over the long multi-pass run.
+- The per-telegram read window after a PIN was raised from **6 s to 10 s** (`BRUTEPAT_READWINDOW_MS`), giving a slow meter more time to send the telegram that proves the result before the attempt is treated as "silent / locked".
+- NVS namespace bumped (`pinbrute3` → `brutepat1`) so devices start the fresh 0000 sweep instead of resuming an older one.
+
+### Added
+- **Gated auto-start.** The sweep now auto-starts on boot **only when the attached meter looks like a locked Iskra meter** — a telegram has been read, the extended data set is still PIN-locked (only whole-kWh 1.8.0, no momentary power) and the manufacturer code is `ISK` (`BRUTEPAT_REQUIRE_MFR`). An already-unlocked meter, or a meter of another make, is left untouched (logged as code 9005). This is what lets the firmware ship widely without poking meters that don't need it.
+- **Manual PIN entry** in the web UI (`/brutePatienceTry?pin=NNNN`): a single operator-entered PIN is typed up to `BRUTEPAT_MANUAL_TRIES` (**2**) times, stopping as soon as it unlocks the meter. If a sweep is running it is briefly interrupted for the manual attempt and then continues from its unchanged position. The UI shows a live countdown for the attempt.
+- **Pause / resume.** A running sweep can be **paused** (`/brutePatiencePause`, state `paused`, logged as code 9007) instead of only stopped; pausing keeps its position (the NVS checkpoint), and it is resumed by starting from a PIN — the field is prefilled with the last tried PIN − 1 and can be edited. A paused sweep also resumes from its checkpoint after a restart.
+- **Authenticated, stored run logging** via the normal `Log_Add()` pipeline (new codes **9000** started, **9001** pass finished, **9002** exhausted, **9003** stopped, **9004** manual attempt, **9005** auto-start skipped, **9006** resumed, **9007** paused, **9008** unlocked on the first telegram after the PIN, **9009** unlocked only on the second/lagging telegram). Codes 9008/9009 make it visible whether the two-telegram read window is actually needed in the field. The found PIN is additionally encoded as **90000 + PIN** (90000..99999) so it is stored in `device_logs` and can be read back remotely from Grafana — unlike the `log.php` live trace, which is unauthenticated and may be answered with 403 (stored nowhere). `grafana/dashboards/log_query` knows the new codes.
+- A **redesigned status page** (`/brutePatience`) in the start-page style: a coloured status hero with a status icon (a rotating ⟳ while sweeping, ⏳ while checking a manual PIN, ✅ found / meter unlocked, ⏸ paused/ready), the controls at the top (manual PIN test, start / pause / resume), the number of **tested PINs**, the current **pass (x / 5)** and an **estimated time remaining (hours) for the current pass**. On an unlocked meter the controls are hidden (nothing to do). The start-page PIN/INF tile also reflects a running sweep and offers the manual PIN test.
+- A **meter-compatibility banner** on `/brutePatience`: once a telegram has been read it shows **green** ("Iskra-Zähler erkannt – kompatibel") for a matching Iskra meter, and a **red warning** otherwise ("Kein Iskra-Zähler erkannt … Nutzung nicht empfohlen"), making clear the feature is meant for Iskra meters. The status JSON gained `iskra` and `haveTel` flags for this.
+
+### Backend
+- The device now reports its **full local IPv4** (e.g. `192.168.0.3`) in the `IP` parameter instead of only the last octet. The firmware no longer keeps a shared `IPlastOctet`/`deviceIP` global; the backend client builds the address from `WiFi.localIP()` where it sends it. `config.php` stores the full address in a new `clients.ip_address` column and keeps `ip_last_octet` populated (derived from the IP) so the Grafana "Konfig Troubleshooting" panel and devices still on older firmware keep working unchanged. Requires the migration `ALTER TABLE clients ADD COLUMN ip_address VARCHAR(15) NULL AFTER ip_last_octet;` (see `database_setup.md`).
+
 ## [1.4.8] - 2026-12-03
 
 ### Fixed

@@ -136,6 +136,18 @@ SELECT
   WHEN status_code = 8003 THEN 'Error writing cert file'
   WHEN status_code = 8004 THEN 'No cert received'
 
+  WHEN status_code = 9000 THEN 'Brute Patience: sweep started'
+  WHEN status_code = 9001 THEN 'Brute Patience: full pass finished, starting next pass'
+  WHEN status_code = 9002 THEN 'Brute Patience: all passes done — no PIN found'
+  WHEN status_code = 9003 THEN 'Brute Patience: stopped by user'
+  WHEN status_code = 9004 THEN 'Brute Patience: manual PIN attempt'
+  WHEN status_code = 9005 THEN 'Brute Patience: auto-start skipped (not a locked Iskra meter)'
+  WHEN status_code = 9006 THEN 'Brute Patience: sweep resumed after restart'
+  WHEN status_code = 9007 THEN 'Brute Patience: sweep paused by user'
+  WHEN status_code = 9008 THEN 'Brute Patience: unlocked on first telegram'
+  WHEN status_code = 9009 THEN 'Brute Patience: unlocked only on second (lagging) telegram'
+  WHEN status_code >= 90000 AND status_code <= 99999 THEN CONCAT('Brute Patience: PIN FOUND = ', LPAD(status_code - 90000, 4, '0'))
+
   ELSE CONCAT('Unknown (', status_code, ')')
 END AS "Description",
   FROM_UNIXTIME(timestamp_client) AS "Device Time",

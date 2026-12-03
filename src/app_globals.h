@@ -90,7 +90,6 @@ extern volatile bool  b_send_log_to_backend;
 extern volatile bool  g_log_upload_full;
 extern bool           call_backend_successfull;
 extern unsigned long  last_backend_success;
-extern int            IPlastOctet;
 
 // Misc state shown on /sysinfo
 extern int          staticDelay;

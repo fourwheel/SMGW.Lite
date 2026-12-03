@@ -92,8 +92,6 @@ void handle_check_wifi_connection()
       wifi_connected         = true;
       call_backend_successfull = false;
       b_send_log_to_backend  = true; // sent with the next backend call
-      IPAddress localIP = WiFi.localIP();
-      IPlastOctet = localIP[3];
     }
     else if (current_wifi_status != WL_CONNECTED && wifi_connected)
     {

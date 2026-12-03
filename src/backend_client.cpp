@@ -8,11 +8,20 @@
 #include "serial_scan.h"
 #include "ota_pull.h"
 #include "version.h"
+#include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <ArduinoJson.h>
 
 static TaskHandle_t h_meter_task = NULL;
 static TaskHandle_t h_log_task   = NULL;
+
+// Current local IPv4 for the backend's IP parameter, built where it is sent (on
+// the loop task) rather than shared across tasks: a String written by the WiFi
+// supervisor task and read here would be a heap race. Empty when not connected.
+static String Webclient_deviceIP()
+{
+  return wifi_connected ? WiFi.localIP().toString() : String();
+}
 
 void Webclient_splitHostAndPath(const String &url, String &host, String &path)
 {
@@ -180,7 +189,7 @@ void Webclient_send_log_to_backend()
   size_t logBufferSize = Log_CopyForUpload(logDataBuffer, full, logUpto);
 
   String logHeader  = "POST " + String(backend_path) + "log.php";
-  logHeader += "?ID=" + String(backend_ID) + "&IP=" + String(IPlastOctet);
+  logHeader += "?ID=" + String(backend_ID) + "&IP=" + Webclient_deviceIP();
   logHeader += "&serial=" + SerialScan_activeLabel();
   logHeader += "&fw=" + String(FIRMWARE_VERSION);
   logHeader += "&cfg=" + String(CONFIG_VERSION);
@@ -301,7 +310,7 @@ void Webclient_send_meter_values_to_backend()
   header += "&" + MeterValue_BuildFieldsParam();
   header += "&heap=" + String(ESP.getFreeHeap());
   header += "&transmittedValues=" + String(MeterValue_Num());
-  header += "&IP=" + String(IPlastOctet);
+  header += "&IP=" + Webclient_deviceIP();
   header += "&fw=" FIRMWARE_VERSION "&hw=" FIRMWARE_TARGET; // backend answers with fw_update if another version is assigned
   header += " HTTP/1.1\r\n";
   header += "Host: " + backend_host + "\r\n";

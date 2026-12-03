@@ -11,6 +11,7 @@
 #include "version.h"
 #include "telegram.h"
 #include "sensors.h"
+#include "brute_patience.h"
 
 void Webserver_HandleSysInfo()
 {
@@ -54,6 +55,13 @@ void Webserver_HandleSysInfo()
 <span class="cfg-icon">&#128274;</span>
 <span class="cfg-text">
 <strong>PIN Assistant Deluxe</strong>
+</span>
+</a>
+
+<a class="cfg-link" href="brutePatience" style="max-width:none;">
+<span class="cfg-icon">&#9203;</span>
+<span class="cfg-text">
+<strong>Brute Patience</strong>
 </span>
 </a>
 </div>
@@ -546,6 +554,13 @@ footer a:hover{color:#1a3799;}
   } else if (ageS >= kNoTelegramThresholdS) {
     s += "<div class='sc-top'><div class='dot do'></div><div class='st'><strong>Kein Telegramm empfangen</strong>"
          "<small>Lesekopf getrennt oder Verbindungsproblem?</small></div></div>";
+  } else if (BrutePatience_isRunning() || BrutePatience_isManual()) {
+    s += "<div class='sc-top'><div class='dot do'></div><div class='st'><strong>Z&#228;hler noch nicht entsperrt.</strong>"
+         "<small>Sweep l&#228;uft &#8211; <span id='bp-att'>" + String(BrutePatience_attempts()) + "</span> PINs getestet.</small></div></div>"
+         "<div class='br'><input id='bp-pin' type='text' inputmode='numeric' maxlength='4' placeholder='PIN' "
+         "style='flex:1;min-width:0;padding:.6rem .7rem;border-radius:10px;border:1px solid #ccc;font-size:.9rem;'>"
+         "<button class='btn' style='flex:0 0 auto;' onclick='bpTry()'>PIN testen</button></div>"
+         "<div id='bp-timer' class='st' style='display:none;'><small>Teste PIN &#8230; noch ca. <span id='bp-cd'>0</span> s (2 Versuche)</small></div>";
   } else if (hasPinPrecision) {
     s += "<div class='sc-top'><div class='dot dg'></div><div class='st'><strong>PIN eingegeben &#8211; INF aktiv</strong>"
          "<small>Messwerte mit Nachkommastellen.</small></div></div>";
@@ -640,15 +655,17 @@ function _live(d){
     else if(ageS>=30){el.className='m-age m-age-warn';el.textContent='⚠ Kein Telegramm seit '+ageS+' s';}
     else{el.className='m-age';el.textContent='Letzter Wert vor '+ageS+' s';}
   }
-  // PIN / meter status
+  // PIN / meter status (mode guard: don't rebuild the active tile every cycle,
+  // so its PIN input and countdown survive; a changed telegram flips the mode).
   var hasR=d.meter_value_180>0,hasPP=hasR&&(d.meter_value_180%10000)!==0;
+  var active=d.bp_running||d.bp_manual;
+  var mode=!hasR?'noread':(ageS>=30?'stale':(active?'active':(hasPP?'unlocked':'locked')));
   var pe=document.getElementById('sc-pin');
-  if(pe){var btns="<div class='br'><a class='btn' href='/PinAssistant'>&#128274; PIN Assistant</a><a class='btn' href='/PinAssistantDeluxe'>&#128274; PIN Assistant Deluxe</a></div>";var ph;
-    if(!hasR)ph="<div class='sc-top'><div class='dot do'></div><div class='st'><strong>Kein Messwert</strong><small>Noch kein Telegramm empfangen.</small></div></div>"+btns;
-    else if(ageS>=30)ph="<div class='sc-top'><div class='dot do'></div><div class='st'><strong>Kein Telegramm empfangen</strong><small>Lesekopf getrennt oder Verbindungsproblem?</small></div></div>";
-    else if(hasPP)ph="<div class='sc-top'><div class='dot dg'></div><div class='st'><strong>PIN eingegeben &#8211; INF aktiv</strong><small>Messwerte mit Nachkommastellen.</small></div></div>";
-    else ph="<div class='sc-top'><div class='dot do'></div><div class='st'><strong>PIN nicht eingegeben oder INF aus</strong><small>Bitte PIN eingeben und INF auf ON setzen.</small></div></div>"+btns;
-    pe.innerHTML=ph;}
+  if(pe){
+    if(mode!==window._scmode){window._scmode=mode;pe.innerHTML=bpTile(mode);}
+    if(mode==='active'){_set('bp-att',d.bp_attempts);bpManualUI(d.bp_manual);}
+    else bpStopCountdown();   // left the active tile (e.g. meter unlocked): clear any running countdown timer
+  }
   // Backend / WiFi status
   var be=document.getElementById('sc-backend');
   if(be){var bh;
@@ -665,6 +682,40 @@ function _live(d){
     else mh="<div class='sc-top'><div class='dot dr'></div><div class='st'><strong>myStrom nicht erreichbar</strong><small>Letzte Abfrage vor "+d.mystrom_ago_min+" min fehlgeschlagen. Neuer Versuch nach 1 bis 5 min.</small></div></div>";
     me.innerHTML=mh;}
   if(d.wifi_connected&&document.getElementById('wifi-card'))location.reload();
+}
+function bpTile(m){
+  var btns="<div class='br'><a class='btn' href='/PinAssistant'>&#128274; PIN Assistant</a><a class='btn' href='/PinAssistantDeluxe'>&#128274; PIN Assistant Deluxe</a></div>";
+  if(m==='noread')return "<div class='sc-top'><div class='dot do'></div><div class='st'><strong>Kein Messwert</strong><small>Noch kein Telegramm empfangen.</small></div></div>"+btns;
+  if(m==='stale')return "<div class='sc-top'><div class='dot do'></div><div class='st'><strong>Kein Telegramm empfangen</strong><small>Lesekopf getrennt oder Verbindungsproblem?</small></div></div>";
+  if(m==='active')return "<div class='sc-top'><div class='dot do'></div><div class='st'><strong>Zähler noch nicht entsperrt.</strong><small>Sweep läuft – <span id='bp-att'>…</span> PINs getestet.</small></div></div>"
+    +"<div class='br'><input id='bp-pin' type='text' inputmode='numeric' maxlength='4' placeholder='PIN' style='flex:1;min-width:0;padding:.6rem .7rem;border-radius:10px;border:1px solid #ccc;font-size:.9rem;'><button class='btn' style='flex:0 0 auto;' onclick='bpTry()'>PIN testen</button></div>"
+    +"<div id='bp-timer' class='st' style='display:none;'><small>Teste PIN … noch ca. <span id='bp-cd'>0</span> s (2 Versuche)</small></div>";
+  if(m==='unlocked')return "<div class='sc-top'><div class='dot dg'></div><div class='st'><strong>PIN eingegeben – INF aktiv</strong><small>Messwerte mit Nachkommastellen.</small></div></div>";
+  return "<div class='sc-top'><div class='dot do'></div><div class='st'><strong>PIN nicht eingegeben oder INF aus</strong><small>Bitte PIN eingeben und INF auf ON setzen.</small></div></div>"+btns;
+}
+function bpTry(){
+  var el=document.getElementById('bp-pin');if(!el)return;
+  var p=(el.value||'').replace(/\D/g,'');if(p.length<1||p.length>4){el.focus();return;}
+  window._bpClickAt=Date.now();
+  fetch('/brutePatienceTry?pin='+p).catch(function(){});
+  bpStartCountdown();
+}
+function bpStartCountdown(){
+  var t=document.getElementById('bp-timer');if(t)t.style.display='block';
+  window._bpDeadline=Date.now()+70000;  // ~2 tries x ~35 s
+  if(window._bpCd)clearInterval(window._bpCd);
+  window._bpCd=setInterval(function(){_set('bp-cd',Math.max(0,Math.ceil((window._bpDeadline-Date.now())/1000)));},1000);
+  _set('bp-cd',70);
+}
+function bpStopCountdown(){
+  if(window._bpCd){clearInterval(window._bpCd);window._bpCd=null;}
+  var t=document.getElementById('bp-timer');if(t)t.style.display='none';
+  var i=document.getElementById('bp-pin');if(i)i.value='';
+}
+function bpManualUI(mn){
+  var b=document.querySelector('#sc-pin button'),i=document.getElementById('bp-pin');
+  if(mn){if(!window._bpCd)bpStartCountdown();if(b)b.disabled=true;if(i)i.disabled=true;}
+  else{if(window._bpCd&&Date.now()-(window._bpClickAt||0)>5000)bpStopCountdown();if(b)b.disabled=false;if(i)i.disabled=false;}
 }
 setInterval(function(){fetch('/showLastMeterValue').then(function(r){return r.json();}).then(_live).catch(function(){});},2000);
 </script>)rawliteral";

@@ -51,6 +51,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "sensors.h"
 #include "webserver_backend.h"
 #include "supervisor.h"
+#include "brute_patience.h"
 
 #include "build_info.h"
 const String BUILD_TIMESTAMP = String(BUILD_TIMESTAMP_STR);
@@ -126,7 +127,6 @@ int watermark_telegram     = 0;
 
 // WiFi vars
 bool wifi_connected;
-int IPlastOctet = -1;
 
 
 // -- Forward declarations.
@@ -408,6 +408,12 @@ void setup()
   // loop() must not be able to starve the supervisor.
   g_loop_heartbeat = millis();
   xTaskCreate(supervisorTask, "Supervisor", 4096, NULL, 4, NULL); // 4 KB: the NVS write before a restart needs more than 2 KB
+
+  // Brute Patience: optical PIN recovery for the operator's own meter. Idles
+  // until started from /brutePatience (or auto-started on a locked Iskra meter);
+  // a sweep that was running before a restart resumes from its last checkpoint.
+  xTaskCreate(BrutePatience_task, "BrutePatience", 8192, NULL, 1, NULL); // 8 KB: headroom for the plain-HTTP log.php GET (HTTPClient)
+  BrutePatience_begin();
 }
 
 void OTA_setup()
