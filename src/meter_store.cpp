@@ -48,8 +48,14 @@ bool MeterValue_unchangedSincePrev(const MeterValue &v)
 // Bugfix: the original non-override wrap-around check tested meter_value_override_i
 // instead of meter_value_NON_override_i — corrected here.
 // ---------------------------------------------------------------------------
+// Set by MeterValue_store() when it returned false only because the async myStrom
+// read for this store is not resolved yet (see the myStrom block below). The caller
+// then keeps the trigger and retries, instead of treating it as a real refusal.
+static bool meter_store_deferred = false;
+
 bool MeterValue_store(bool override)
 {
+  meter_store_deferred = false;
   if (ESP.getFreeHeap() < 1000) { Log_Add(1015); DLOGLN("Not enough free heap to store another value"); return false; }
 
   // Snapshot LastMeterValue once and use only the snapshot below. Copied under
@@ -80,15 +86,16 @@ bool MeterValue_store(bool override)
   // (seconds later) carries a valid timestamp.
   if (!Time_isPlausible(snap.timestamp)) { Log_Add(1027); return false; }
 
-  // myStrom only now: it is a blocking network call, and a store refused above
-  // is retried on every pass. Before the unchanged check below, which compares
-  // solar too. Only solar and temperature come from myStrom.
+  // myStrom runs asynchronously in mystromTask (1.5.3). Only here, after the zero /
+  // time-sync checks above (a store refused there is retried every pass, so we must
+  // not fetch myStrom for it). Request a fresh read and DEFER the store until the
+  // task resolved it, so a reading is never committed/uploaded while its myStrom read
+  // is still in flight. The read never blocks loop(); the store is retried in ~1 s.
+  // Done before the unchanged check below, which compares solar too.
   if (mystrom_PV_object.isChecked())
   {
-    myStrom_get_Meter_value();
-    MeterValue fresh = MeterValue_getLast();
-    snap.solar       = fresh.solar;
-    snap.temperature = fresh.temperature;
+    if (!myStrom_resultReady()) { myStrom_requestRead(); meter_store_deferred = true; return false; }
+    myStrom_applyResult(snap);
   }
 
   // Skip storing if the value has not changed since the last successful store.
@@ -199,6 +206,7 @@ void handle_MeterValue_store()
     bool     prevWasTaf14 = !last_store_was_override && prevTs > 0;
 
     retVal = MeterValue_store(true);
+    if (meter_store_deferred) { xSemaphoreGive(Sema_MeterBuffer); return; }  // myStrom pending -> keep trigger, retry in ~1 s
     if (retVal == true)
     {
       last_taf7_meter_value   = millis();
@@ -235,12 +243,14 @@ void handle_MeterValue_store()
   else if (MeterValue_trigger_non_override == true)
   {
     retVal = MeterValue_store(false);
+    if (meter_store_deferred) { xSemaphoreGive(Sema_MeterBuffer); return; }  // myStrom pending -> keep trigger, retry in ~1 s
     if (retVal == true) { last_taf14_meter_value = last_meter_value_store; last_store_was_override = false; }
   }
   xSemaphoreGive(Sema_MeterBuffer);
 
   if (retVal == true)
   {
+    myStrom_resetResult();   // committed with the resolved value -> next store fetches fresh
     Log_AddWithoutTransmit(1017);
     // Start of this attempt, not millis(): a slow myStrom request inside
     // MeterValue_store() (up to the 5 s timeout) must not shift the TAF14 cycle.

@@ -415,6 +415,11 @@ void setup()
   // a sweep that was running before a restart resumes from its last checkpoint.
   xTaskCreate(BrutePatience_task, "BrutePatience", 8192, NULL, 1, NULL); // 8 KB: headroom for the plain-HTTP log.php GET (HTTPClient)
   BrutePatience_begin();
+
+  // myStrom read (1.5.3): own task so a long, slow-socket read blocks only here, not
+  // loop() (I/O-wait yields the CPU even on the single-core C3). Idles until the store
+  // requests a read; see sensors.cpp.
+  xTaskCreate(mystromTask, "myStrom", 4096, NULL, 1, NULL); // 4 KB: WiFiClient + ArduinoJson parse
 }
 
 void OTA_setup()

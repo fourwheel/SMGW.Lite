@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.3] - 2026-12-04
+
+### Changed
+- myStrom read moved into its own FreeRTOS task (`mystromTask`), triggered once per
+  store (TAF14/TAF7 cadence). A socket read waiting for data is I/O-wait and yields
+  the CPU, so even on the single-core ESP32-C3 a long read blocks only that task, not
+  `loop()`/`telegramTask`. The timeout is raised to 30 s to catch a very slow-answering
+  socket (field data: the myStrom answers in <0.3 s or ran into the whole short
+  timeout), without the loop-blocking that forced the short timeout. The store now
+  **defers** committing a reading until the task has resolved the value (fresh value,
+  or a gap on any failure), so a reading is never uploaded while its myStrom read is
+  still in flight; the **timestamp still comes from the SML telegram** (the myStrom
+  value may be slightly older). The per-failure skip pause and the immediate retry are
+  gone — every store gets a fresh attempt. `myStrom_get_Meter_value()` is replaced by
+  the request/apply/reset interface in `sensors.h`. No NVS/RTC/buffer-layout change.
+
 ## [1.5.2] - 2026-12-04
 
 ### Fixed
