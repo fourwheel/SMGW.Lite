@@ -15,7 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on N41: ~118k log entries in 12 days, myStrom coverage down to ~57 % vs. 100 % under
   the old, pre-1.4.1 firmware that simply blocked and waited out the slow socket). The
   entries are still recorded and travel with the next routine upload, so nothing is
-  lost. No change to the read path or the timeout.
+  lost. No change to the read path.
+- myStrom read timeout raised from 5 s to 10 s (`MYSTROM_TIMEOUT_S`), to catch a
+  socket that answers in 5–10 s. Under test: on a single-core ESP32-C3 a longer
+  blocking read can starve the telegram task, so this is being evaluated on N41/TA7
+  before it is kept.
 
 ## [1.5.0] - 2026-12-03
 

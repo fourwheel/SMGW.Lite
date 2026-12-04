@@ -4,7 +4,17 @@
 #include "meter_value.h"
 #include "log_buffer.h"
 #include "debug_log.h"
+#include "diag_log.h"
 #include <ArduinoJson.h>
+
+#if SMGW_DIAG
+// myStrom read outcome+duration as a device_logs code (see diag_log.h). Used only
+// inside myStrom_request(), where `started` is in scope.
+#define MS_DIAG(idx) Log_AddWithoutTransmit(200000 + (idx) * 20000 + \
+  (int)(millis() - started > 19999UL ? 19999UL : millis() - started))
+#else
+#define MS_DIAG(idx)
+#endif
 
 // Temperature vars
 #define ONE_WIRE_BUS 4
@@ -26,7 +36,7 @@ int current_temperature         = METER_VALUE_NONE;
 // or 0.
 static const unsigned long MYSTROM_RETRY_MS      = 5UL * 60 * 1000;
 static const unsigned long MYSTROM_SLOW_RETRY_MS = 55UL * 1000;
-static const int           MYSTROM_TIMEOUT_S     = 5;
+static const int           MYSTROM_TIMEOUT_S     = 10;  // 1.5.1 test: 5 -> 10 s to catch a slow-responding myStrom (does the socket really answer >5 s?)
 static unsigned long mystrom_failed_at = 0; // millis() at the start of the last failed attempt, 0 = none
 static unsigned long mystrom_retry_ms  = MYSTROM_RETRY_MS; // pause after that failure
 static unsigned long mystrom_ok_at     = 0; // millis() of the last success, 0 = none
@@ -63,11 +73,11 @@ static bool myStrom_request()
   // they recur almost every store, and an immediate TLS upload each time starves
   // the next read on the single-core ESP32-C3, which produces more of them (a self-
   // reinforcing log/upload storm). They still travel with the next routine upload.
-  if (status[0] == '\0') { Log_AddWithoutTransmit(5003); client.stop(); mystrom_failed_at = started; mystrom_retry_ms = MYSTROM_SLOW_RETRY_MS; return false; }
+  if (status[0] == '\0') { Log_AddWithoutTransmit(5003); MS_DIAG(2); client.stop(); mystrom_failed_at = started; mystrom_retry_ms = MYSTROM_SLOW_RETRY_MS; return false; }
   if (strcmp(status + 9, "200 OK") != 0) { Log_Add(5004); client.stop(); mystrom_failed_at = started; return false; }
 
   char endOfHeaders[] = "\r\n\r\n";
-  if (!client.find(endOfHeaders)) { Log_AddWithoutTransmit(5005); client.stop(); mystrom_failed_at = started; mystrom_retry_ms = MYSTROM_SLOW_RETRY_MS; return false; }
+  if (!client.find(endOfHeaders)) { Log_AddWithoutTransmit(5005); MS_DIAG(4); client.stop(); mystrom_failed_at = started; mystrom_retry_ms = MYSTROM_SLOW_RETRY_MS; return false; }
 
   JsonDocument doc;
   DeserializationError error = deserializeJson(doc, client);
@@ -81,6 +91,7 @@ static bool myStrom_request()
   mystrom_power     = (int)lroundf(doc["power"].as<float>());
   mystrom_ok_at     = millis();
   mystrom_failed_at = 0;
+  MS_DIAG(0);
   client.stop();
   return true;
 }

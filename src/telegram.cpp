@@ -4,6 +4,7 @@
 #include "meter_value.h"
 #include "log_buffer.h"
 #include "debug_log.h"
+#include "diag_log.h"
 #include "time_utils.h"
 #include "serial_scan.h"
 #include "soc/uart_reg.h"  // UART_INT_RAW_REG / UART_INT_CLR_REG for parity-error detection
@@ -403,6 +404,21 @@ void handle_Telegram_receive()
 
   if (telegram_receive_bufferIndex > 0 && (millis() - lastByteTime > TELEGRAM_TIMEOUT_MS))
   {
+#if SMGW_DIAG
+    // Diagnostic (test build): record this telegram's length (device_logs code
+    // 400000 + len) and snapshot its first bytes, so "is the telegram unusually
+    // long / what does it look like" can be answered remotely. A normal length
+    // together with 3001 overflows means the telegram task was starved (several
+    // telegrams piled up), not one long telegram.
+    {
+      size_t L = telegram_receive_bufferIndex;
+      Log_AddWithoutTransmit(400000 + (int)(L > 99999 ? 99999 : L));
+      uint8_t n = L < sizeof(g_diag_tg_snip) ? (uint8_t)L : (uint8_t)sizeof(g_diag_tg_snip);
+      memcpy(g_diag_tg_snip, telegram_receive_buffer, n);
+      g_diag_tg_snip_len = n;
+      g_diag_tg_len      = L;
+    }
+#endif
     // Try SML parser first. If it finds the SML prefix+suffix, it is
     // authoritative and IEC is not attempted.
     // If SML finds no valid frame, fall through to the IEC parser.

@@ -52,6 +52,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "webserver_backend.h"
 #include "supervisor.h"
 #include "brute_patience.h"
+#include "diag_log.h"
 
 #include "build_info.h"
 const String BUILD_TIMESTAMP = String(BUILD_TIMESTAMP_STR);
@@ -501,6 +502,9 @@ void loop()
   handle_backend_recovery();
   OtaPull_validate();
   handle_remote_ota();
+#if SMGW_DIAG
+  Diag_Tick();   // test build: send the latest telegram snippet + flush diag logs, every 5 min
+#endif
 }
 
 void Param_configSaved()
