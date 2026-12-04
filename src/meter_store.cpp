@@ -184,11 +184,16 @@ bool MeterValue_store(bool override)
 }
 
 unsigned long last_meter_value_store   = 0;
+static unsigned long taf14_trigger_ms           = 0;     // when the TAF14 trigger fired — the cadence anchor, not the (deferred) commit pass
+static bool          taf_store_deferred_pending = false; // a store is waiting for the async myStrom read
 
 void handle_MeterValue_store()
 {
-  if (!MeterValue_trigger_override && !MeterValue_trigger_non_override) return; // nothing to do
-  if (millis() - last_meter_value_store < 1000) return;
+  if (!MeterValue_trigger_override && !MeterValue_trigger_non_override) { taf_store_deferred_pending = false; return; } // nothing to do
+  // Normally throttle to 1/s. While a store is deferred waiting for myStrom, re-check
+  // every pass so it commits as soon as the value is ready (keeps the reading on the
+  // grid instead of ~1 s late).
+  if (!taf_store_deferred_pending && millis() - last_meter_value_store < 1000) return;
   last_meter_value_store = millis();
 
   // Upload in flight: defer instead of writing into a buffer that is about to
@@ -196,6 +201,7 @@ void handle_MeterValue_store()
   if (xSemaphoreTake(Sema_MeterBuffer, 0) != pdTRUE) { Log_AddWithoutTransmit(1026); return; }
 
   bool retVal = false;
+  bool committedNonOverride = false;
   if (MeterValue_trigger_override == true)
   {
     // Remember the entry stored before this one: if it is a TAF14 reading taken
@@ -206,7 +212,7 @@ void handle_MeterValue_store()
     bool     prevWasTaf14 = !last_store_was_override && prevTs > 0;
 
     retVal = MeterValue_store(true);
-    if (meter_store_deferred) { xSemaphoreGive(Sema_MeterBuffer); return; }  // myStrom pending -> keep trigger, retry in ~1 s
+    if (meter_store_deferred) { taf_store_deferred_pending = true; xSemaphoreGive(Sema_MeterBuffer); return; }  // myStrom pending -> re-check next pass
     if (retVal == true)
     {
       last_taf7_meter_value   = millis();
@@ -243,19 +249,23 @@ void handle_MeterValue_store()
   else if (MeterValue_trigger_non_override == true)
   {
     retVal = MeterValue_store(false);
-    if (meter_store_deferred) { xSemaphoreGive(Sema_MeterBuffer); return; }  // myStrom pending -> keep trigger, retry in ~1 s
-    if (retVal == true) { last_taf14_meter_value = last_meter_value_store; last_store_was_override = false; }
+    if (meter_store_deferred) { taf_store_deferred_pending = true; xSemaphoreGive(Sema_MeterBuffer); return; }  // myStrom pending -> re-check next pass
+    if (retVal == true) { committedNonOverride = true; last_store_was_override = false; }
   }
   xSemaphoreGive(Sema_MeterBuffer);
 
   if (retVal == true)
   {
     myStrom_resetResult();   // committed with the resolved value -> next store fetches fresh
+    taf_store_deferred_pending = false;
     Log_AddWithoutTransmit(1017);
-    // Start of this attempt, not millis(): a slow myStrom request inside
-    // MeterValue_store() (up to the 5 s timeout) must not shift the TAF14 cycle.
-    last_taf14_meter_value      = last_meter_value_store;
-    last_meter_value_successful = last_meter_value_store;
+    // Anchor the TAF14 cadence to when the trigger FIRED, not to this (possibly
+    // deferred) commit pass: otherwise the async myStrom wait shifts the cycle a
+    // little each time and the readings drift off the :00 grid. TAF7 / boot / manual
+    // (override) keep the attempt time.
+    unsigned long anchor = (committedNonOverride && taf14_trigger_ms) ? taf14_trigger_ms : last_meter_value_store;
+    last_taf14_meter_value      = anchor;
+    last_meter_value_successful = anchor;
     MeterValue_trigger_override     = false;
     MeterValue_trigger_non_override = false;
   }
@@ -310,6 +320,6 @@ void handle_MeterValue_trigger()
            millis() - last_taf14_meter_value      >= 1000UL * (unsigned long)cached_taf14_param)
   {
     if (meter_value_buffer_full == true) { last_taf14_meter_value = millis(); Log_Add(1206); }
-    else { Log_AddWithoutTransmit(1011); MeterValue_trigger_non_override = true; }
+    else { Log_AddWithoutTransmit(1011); MeterValue_trigger_non_override = true; taf14_trigger_ms = millis(); }
   }
 }

@@ -20,6 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gone — every store gets a fresh attempt. `myStrom_get_Meter_value()` is replaced by
   the request/apply/reset interface in `sensors.h`. No NVS/RTC/buffer-layout change.
 
+### Fixed
+- TAF14 readings drifted off the whole-minute grid (interval crept to ~61 s) once the
+  myStrom read became asynchronous: the store waited ~1 s (the `handle_MeterValue_store`
+  throttle) for the deferred value and anchored the cadence to that later commit pass,
+  so each cycle shifted. Now the cadence is anchored to when the TAF14 trigger fired
+  (`taf14_trigger_ms`), and while a store is deferred the throttle is bypassed so it
+  commits as soon as the value is ready — readings stay on the grid. (This restores the
+  "measured from the start of the store attempt" property from 1.4.7.)
+
 ## [1.5.2] - 2026-12-04
 
 ### Fixed
