@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.2] - 2026-12-04
+
+### Fixed
+- myStrom read: timeout lowered from 10 s back to **2 s** and a **single immediate
+  retry** added on a no-response/truncated read (`5003`/`5005`). Field measurement
+  (N41, diagnostic build) showed the socket answers in **67–306 ms or not at all** —
+  a failing read ran into the *whole* timeout (3× `5003` at ~10010 ms, 3× `5005` at
+  ~10090 ms, zero reads in the 1–9 s range). So a longer timeout recovers nothing and
+  only blocks `loop()` longer on the single-core ESP32-C3; a short timeout plus a
+  fresh retry (which usually hits the ~150 ms fast path) is the actual fix. The
+  read is refactored into `myStrom_try()` (one attempt) + a retry loop; the
+  skip-for-a-while pause after a run of failed attempts is unchanged.
+
 ## [1.5.1] - 2026-12-04
 
 ### Fixed

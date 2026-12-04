@@ -36,14 +36,62 @@ int current_temperature         = METER_VALUE_NONE;
 // or 0.
 static const unsigned long MYSTROM_RETRY_MS      = 5UL * 60 * 1000;
 static const unsigned long MYSTROM_SLOW_RETRY_MS = 55UL * 1000;
-static const int           MYSTROM_TIMEOUT_S     = 10;  // 1.5.1 test: 5 -> 10 s to catch a slow-responding myStrom (does the socket really answer >5 s?)
+static const int           MYSTROM_TIMEOUT_S     = 2;   // 1.5.2: a good read arrives <0.3 s, a failing one never answers, so fail fast (was 10)
+static const int           MYSTROM_ATTEMPTS      = 2;   // 1.5.2: one immediate retry on a no-response/truncated read (5003/5005)
 static unsigned long mystrom_failed_at = 0; // millis() at the start of the last failed attempt, 0 = none
 static unsigned long mystrom_retry_ms  = MYSTROM_RETRY_MS; // pause after that failure
 static unsigned long mystrom_ok_at     = 0; // millis() of the last success, 0 = none
 static int           mystrom_power     = 0; // W, from the last successful request (display only)
 
-// Requests /report and writes solar and temperature to LastMeterValue.
-// Returns false if no value was read.
+// One request attempt. Returns 1 = ok (values written), 0 = no response / truncated
+// headers (5003/5005 — a retry is worthwhile: the socket answers in <0.3 s or not at
+// all), -1 = other failure (no connection / bad status / parse — a retry won't help).
+static int myStrom_try()
+{
+  WiFiClient client;
+  // WiFiClient::setTimeout() takes seconds (connect and every read). This runs in
+  // loop() and blocks it, so keep it short: a good myStrom answers in <0.3 s.
+  client.setTimeout(MYSTROM_TIMEOUT_S);
+  const unsigned long started = millis();   // per-attempt, for MS_DIAG
+  if (!client.connect(mystrom_PV_IP, 80)) { Log_Add(5000); return -1; }
+
+  client.println(F("GET /report HTTP/1.0"));
+  client.print(F("Host: ")); client.println(mystrom_PV_IP);
+  client.println(F("Connection: close"));
+  if (client.println() == 0) { Log_Add(5001); client.stop(); return -1; }
+
+  char status[32] = {0};
+  client.readBytesUntil('\r', status, sizeof(status));
+  // 5003 no response within the timeout, 5004 status other than 200 OK, 5005 end of
+  // headers not found. 5003/5005 are logged WITHOUT forcing an upload (on a slow
+  // myStrom they recur almost every store; an immediate TLS upload each time starves
+  // the next read on the single-core ESP32-C3 — a self-reinforcing log/upload storm).
+  if (status[0] == '\0') { Log_AddWithoutTransmit(5003); MS_DIAG(2); client.stop(); return 0; }
+  if (strcmp(status + 9, "200 OK") != 0) { Log_Add(5004); client.stop(); return -1; }
+
+  char endOfHeaders[] = "\r\n\r\n";
+  if (!client.find(endOfHeaders)) { Log_AddWithoutTransmit(5005); MS_DIAG(4); client.stop(); return 0; }
+
+  JsonDocument doc;
+  DeserializationError error = deserializeJson(doc, client);
+  if (error) { Log_Add(5002); client.stop(); return -1; }
+
+  LastMeterValue.temperature = doc["temperature"].as<float>() * 100;
+  // energy_since_boot is in Ws and can be negative (e.g. a battery that charges and
+  // discharges). Stored in 0.1 Wh (Ws / 360): as Ws, int32 would overflow at ~596 kWh
+  // (as<int>() then returns 0), in 0.1 Wh only at ~214 MWh.
+  LastMeterValue.solar       = (int32_t)lround(doc["energy_since_boot"].as<double>() / 360.0);
+  mystrom_power     = (int)lroundf(doc["power"].as<float>());
+  MS_DIAG(0);
+  client.stop();
+  return 1;
+}
+
+// Requests /report and writes solar and temperature to LastMeterValue. A field
+// myStrom answers in <0.3 s or not at all (a failing read ran into the whole
+// timeout), so on a no-response/truncated read (5003/5005) we retry immediately,
+// up to MYSTROM_ATTEMPTS times, instead of waiting out a long timeout — a fresh
+// request usually hits the fast path. Returns false if no value was read.
 static bool myStrom_request()
 {
   if (mystrom_failed_at != 0 && millis() - mystrom_failed_at < mystrom_retry_ms) return false;
@@ -51,49 +99,20 @@ static bool myStrom_request()
   // without counting it as a failure, so it neither logs 5000 nor starts the pause.
   if (!wifi_connected) return false;
 
-  DLOGLN(F("myStrom_get_Meter_value Connecting..."));
-  WiFiClient client;
-  // WiFiClient::setTimeout() takes seconds (connect and every read). This runs
-  // in loop() on every store, so an unreachable myStrom must not block long.
-  client.setTimeout(MYSTROM_TIMEOUT_S);
-  const unsigned long started = millis();
-  mystrom_retry_ms = MYSTROM_RETRY_MS; // set to MYSTROM_SLOW_RETRY_MS below for 5003 / 5005
-  if (!client.connect(mystrom_PV_IP, 80)) { Log_Add(5000); DLOGLN(F("myStrom_get_Meter_value Connection failed")); mystrom_failed_at = started; return false; }
+  const unsigned long reqStarted = millis();   // the pause runs from the first attempt
+  int r = -1;
+  for (int attempt = 0; attempt < MYSTROM_ATTEMPTS; attempt++) {
+    r = myStrom_try();
+    if (r == 1) { mystrom_ok_at = millis(); mystrom_failed_at = 0; return true; }
+    if (r != 0) break;   // hard failure: a retry would not help
+    // r == 0: no response / truncated -> try once more right away
+  }
 
-  DLOGLN(F("myStrom_get_Meter_value Connected!"));
-  client.println(F("GET /report HTTP/1.0"));
-  client.print(F("Host: ")); client.println(mystrom_PV_IP);
-  client.println(F("Connection: close"));
-  if (client.println() == 0) { Log_Add(5001); client.stop(); mystrom_failed_at = started; return false; }
-
-  char status[32] = {0};
-  client.readBytesUntil('\r', status, sizeof(status));
-  // 5003: no response within the timeout, 5004: response other than 200 OK.
-  // 5003 and 5005 ("slow") are logged WITHOUT forcing an upload: on a slow myStrom
-  // they recur almost every store, and an immediate TLS upload each time starves
-  // the next read on the single-core ESP32-C3, which produces more of them (a self-
-  // reinforcing log/upload storm). They still travel with the next routine upload.
-  if (status[0] == '\0') { Log_AddWithoutTransmit(5003); MS_DIAG(2); client.stop(); mystrom_failed_at = started; mystrom_retry_ms = MYSTROM_SLOW_RETRY_MS; return false; }
-  if (strcmp(status + 9, "200 OK") != 0) { Log_Add(5004); client.stop(); mystrom_failed_at = started; return false; }
-
-  char endOfHeaders[] = "\r\n\r\n";
-  if (!client.find(endOfHeaders)) { Log_AddWithoutTransmit(5005); MS_DIAG(4); client.stop(); mystrom_failed_at = started; mystrom_retry_ms = MYSTROM_SLOW_RETRY_MS; return false; }
-
-  JsonDocument doc;
-  DeserializationError error = deserializeJson(doc, client);
-  if (error) { Log_Add(5002); client.stop(); mystrom_failed_at = started; return false; }
-
-  LastMeterValue.temperature = doc["temperature"].as<float>() * 100;
-  // energy_since_boot is in Ws and can be negative (e.g. a battery that charges
-  // and discharges). Stored in 0.1 Wh (Ws / 360): as Ws, int32 would overflow at
-  // ~596 kWh (as<int>() then returns 0), in 0.1 Wh only at ~214 MWh.
-  LastMeterValue.solar       = (int32_t)lround(doc["energy_since_boot"].as<double>() / 360.0);
-  mystrom_power     = (int)lroundf(doc["power"].as<float>());
-  mystrom_ok_at     = millis();
-  mystrom_failed_at = 0;
-  MS_DIAG(0);
-  client.stop();
-  return true;
+  // Every attempt failed: skip myStrom for a while (short for 5003/5005, which mean
+  // the socket is alive but silent; the longer default otherwise).
+  mystrom_failed_at = reqStarted;
+  mystrom_retry_ms  = (r == 0) ? MYSTROM_SLOW_RETRY_MS : MYSTROM_RETRY_MS;
+  return false;
 }
 
 void myStrom_get_Meter_value()
