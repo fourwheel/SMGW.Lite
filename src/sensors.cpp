@@ -58,12 +58,16 @@ static bool myStrom_request()
 
   char status[32] = {0};
   client.readBytesUntil('\r', status, sizeof(status));
-  // 5003: no response within the timeout, 5004: response other than 200 OK
-  if (status[0] == '\0') { Log_Add(5003); client.stop(); mystrom_failed_at = started; mystrom_retry_ms = MYSTROM_SLOW_RETRY_MS; return false; }
+  // 5003: no response within the timeout, 5004: response other than 200 OK.
+  // 5003 and 5005 ("slow") are logged WITHOUT forcing an upload: on a slow myStrom
+  // they recur almost every store, and an immediate TLS upload each time starves
+  // the next read on the single-core ESP32-C3, which produces more of them (a self-
+  // reinforcing log/upload storm). They still travel with the next routine upload.
+  if (status[0] == '\0') { Log_AddWithoutTransmit(5003); client.stop(); mystrom_failed_at = started; mystrom_retry_ms = MYSTROM_SLOW_RETRY_MS; return false; }
   if (strcmp(status + 9, "200 OK") != 0) { Log_Add(5004); client.stop(); mystrom_failed_at = started; return false; }
 
   char endOfHeaders[] = "\r\n\r\n";
-  if (!client.find(endOfHeaders)) { Log_Add(5005); client.stop(); mystrom_failed_at = started; mystrom_retry_ms = MYSTROM_SLOW_RETRY_MS; return false; }
+  if (!client.find(endOfHeaders)) { Log_AddWithoutTransmit(5005); client.stop(); mystrom_failed_at = started; mystrom_retry_ms = MYSTROM_SLOW_RETRY_MS; return false; }
 
   JsonDocument doc;
   DeserializationError error = deserializeJson(doc, client);

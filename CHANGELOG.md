@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.1] - 2026-12-04
+
+### Fixed
+- myStrom `5003`/`5005` ("slow": no response / truncated headers within the timeout)
+  are now logged with `Log_AddWithoutTransmit()` instead of `Log_Add()`, so they no
+  longer force an immediate log upload. On a slow myStrom these recur almost every
+  store; on the single-core ESP32-C3 the forced TLS upload after each one starved the
+  next read, producing more slow failures — a self-reinforcing log/upload storm (seen
+  on N41: ~118k log entries in 12 days, myStrom coverage down to ~57 % vs. 100 % under
+  the old, pre-1.4.1 firmware that simply blocked and waited out the slow socket). The
+  entries are still recorded and travel with the next routine upload, so nothing is
+  lost. No change to the read path or the timeout.
+
 ## [1.5.0] - 2026-12-03
 
 First release that turns the former test-only PIN tool into a real, self-service
