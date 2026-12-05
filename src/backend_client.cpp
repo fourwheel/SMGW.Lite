@@ -23,6 +23,13 @@ static String Webclient_deviceIP()
   return wifi_connected ? WiFi.localIP().toString() : String();
 }
 
+// Current WiFi signal strength (dBm, negative) for the backend's RSSI parameter.
+// Empty when not connected (WiFi.RSSI() is meaningless then).
+static String Webclient_rssi()
+{
+  return wifi_connected ? String(WiFi.RSSI()) : String();
+}
+
 void Webclient_splitHostAndPath(const String &url, String &host, String &path)
 {
   int slashIndex = url.indexOf('/');
@@ -189,7 +196,7 @@ void Webclient_send_log_to_backend()
   size_t logBufferSize = Log_CopyForUpload(logDataBuffer, full, logUpto);
 
   String logHeader  = "POST " + String(backend_path) + "log.php";
-  logHeader += "?ID=" + String(backend_ID) + "&IP=" + Webclient_deviceIP();
+  logHeader += "?ID=" + String(backend_ID) + "&IP=" + Webclient_deviceIP() + "&RSSI=" + Webclient_rssi();
   logHeader += "&serial=" + SerialScan_activeLabel();
   logHeader += "&fw=" + String(FIRMWARE_VERSION);
   logHeader += "&cfg=" + String(CONFIG_VERSION);
@@ -310,7 +317,7 @@ void Webclient_send_meter_values_to_backend()
   header += "&" + MeterValue_BuildFieldsParam();
   header += "&heap=" + String(ESP.getFreeHeap());
   header += "&transmittedValues=" + String(MeterValue_Num());
-  header += "&IP=" + Webclient_deviceIP();
+  header += "&IP=" + Webclient_deviceIP() + "&RSSI=" + Webclient_rssi();
   header += "&fw=" FIRMWARE_VERSION "&hw=" FIRMWARE_TARGET; // backend answers with fw_update if another version is assigned
   header += " HTTP/1.1\r\n";
   header += "Host: " + backend_host + "\r\n";

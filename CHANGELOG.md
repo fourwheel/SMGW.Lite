@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.5.3] - 2026-12-04
 
+### Added
+- WiFi RSSI is reported to the backend: the meter-value and log calls now carry
+  `&RSSI=<dBm>` next to `&IP=`. **Backend:** `config.php` stores it in a new
+  `clients.rssi` column (`ALTER TABLE clients ADD COLUMN rssi SMALLINT NULL` — see
+  `database_setup.md`); older firmware that omits it leaves the column unchanged.
+
 ### Changed
 - myStrom read moved into its own FreeRTOS task (`mystromTask`), triggered once per
   store (TAF14/TAF7 cadence). A socket read waiting for data is I/O-wait and yields
