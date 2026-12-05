@@ -372,6 +372,29 @@ void Telegram_ResetReceiveBuffer()
   telegram_receive_bufferIndex = 0;
 }
 
+// True once the buffer holds a complete SML frame: the start escape
+// (1b1b1b1b 01010101), a later end escape (1b1b1b1b 1a) and its 3 trailing bytes
+// (pad count + 2 CRC). Lets a telegram be parsed the moment it is complete instead
+// of only after the 30 ms gap, so telegrams that piled up while telegramTask was
+// briefly starved are consumed one frame at a time and never accumulate into a
+// 3001 overflow. No CRC check — the trailing bytes only confirm the frame fully
+// arrived; the 30 ms timeout stays as the fallback and the IEC path.
+static bool SML_frameComplete(const uint8_t* buf, size_t len)
+{
+  if (len < 16) return false;
+  int px = -1;
+  for (int i = 0; i + 8 <= (int)len; i++) {
+    if (buf[i]==0x1b && buf[i+1]==0x1b && buf[i+2]==0x1b && buf[i+3]==0x1b &&
+        buf[i+4]==0x01 && buf[i+5]==0x01 && buf[i+6]==0x01 && buf[i+7]==0x01) { px = i; break; }
+  }
+  if (px == -1) return false;
+  for (int i = px + 8; i + 5 <= (int)len; i++) {
+    if (buf[i]==0x1b && buf[i+1]==0x1b && buf[i+2]==0x1b && buf[i+3]==0x1b && buf[i+4]==0x1a)
+      return (size_t)(i + 8) <= len;   // end escape (4) + 1a (1) + pad (1) + CRC (2)
+  }
+  return false;
+}
+
 void handle_Telegram_receive()
 {
   if (DebugFromOtherClient_object.isChecked())
@@ -402,7 +425,12 @@ void handle_Telegram_receive()
   // Pause after the dropped bytes: the next byte starts a new telegram
   if (telegram_discard && millis() - lastByteTime > TELEGRAM_TIMEOUT_MS) telegram_discard = false;
 
-  if (telegram_receive_bufferIndex > 0 && (millis() - lastByteTime > TELEGRAM_TIMEOUT_MS))
+  // Parse as soon as a full SML frame is buffered, or after the 30 ms gap (the
+  // fallback, and the only trigger for IEC). Frame-complete parsing keeps piled-up
+  // telegrams from growing into a 3001 overflow.
+  bool sml_ready = !telegram_discard && SML_frameComplete(telegram_receive_buffer, telegram_receive_bufferIndex);
+  if (telegram_receive_bufferIndex > 0 &&
+      (sml_ready || millis() - lastByteTime > TELEGRAM_TIMEOUT_MS))
   {
 #if SMGW_DIAG
     // Diagnostic (test build): snapshot this telegram's length + first bytes for the

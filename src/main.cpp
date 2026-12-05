@@ -277,6 +277,12 @@ void setup()
   unsigned long _t = millis();
   while (!Serial && millis() - _t < 3000) delay(10);
 #endif
+  // Larger UART RX buffer (default 256): during a multi-second TLS upload on the
+  // single-core C3, telegrams can pile up before telegramTask drains them; 2 KB keeps
+  // them from being lost at the driver level. Set once before begin() — it persists
+  // across the later re-begins (serial scan, optical pulses). Complements the SML
+  // frame-complete parsing that prevents the 3001 app-buffer overflow.
+  mySerial.setRxBufferSize(2048);
   mySerial.begin(9600, SERIAL_8N1, RX_PIN, TX_PIN);
   SerialConfig_load();  // override with NVS-persisted config if available
   DLOGLN();

@@ -33,6 +33,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   telegramTask, so telegrams piled up in the UART and were read as one >1024 B blob
   (`3001` overflow). At equal priority the scheduler round-robins per tick, so
   telegramTask keeps draining the UART while an upload runs.
+- SML telegrams are now parsed as soon as a **complete frame** is in the buffer (start
+  escape `1b1b1b1b 01010101` … end escape `1b1b1b1b 1a` + 3 trailing bytes), not only
+  after the 30 ms inter-telegram gap. Piled-up telegrams are consumed one frame at a
+  time instead of accumulating into a `3001` overflow. No CRC check (the trailing bytes
+  only confirm the frame arrived); the 30 ms timeout stays as the fallback and the only
+  trigger for IEC 62056-21. UART RX buffer raised from the 256 B default to 2 KB so a
+  brief telegramTask stall does not lose bytes at the driver level.
 
 ## [1.5.2] - 2026-12-04
 
