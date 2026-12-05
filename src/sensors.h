@@ -14,7 +14,8 @@ void myStrom_requestRead();            // ask the task for a fresh read (store t
 void myStrom_applyResult(MeterValue &v); // copy the resolved solar/temperature into v
 void myStrom_resetResult();            // consume the result after a committed store
 // Status for the web UI: 0 = not requested yet, 1 = last request ok,
-// 2 = last request failed (retried after 1 min if it answered too slowly, else 5 min).
+// 2 = last request failed. Retried once per store (TAF14/TAF7 cadence) via mystromTask,
+// not on a fixed delay.
 int      myStrom_state();
 uint32_t myStrom_ago_min(); // minutes since the last request result
 int      myStrom_power();   // W, from the last successful request

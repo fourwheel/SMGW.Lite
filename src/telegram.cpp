@@ -378,7 +378,10 @@ void Telegram_ResetReceiveBuffer()
 // briefly starved are consumed one frame at a time and never accumulate into a
 // 3001 overflow. No CRC check — the trailing bytes only confirm the frame fully
 // arrived; the 30 ms timeout stays as the fallback and the IEC path.
-static bool SML_frameComplete(const uint8_t* buf, size_t len)
+// On a match, *frameEnd is set to the byte offset right after the frame (i.e. the
+// start of whatever, if anything, was already buffered after it) so the caller can
+// keep those bytes instead of discarding them.
+static bool SML_frameComplete(const uint8_t* buf, size_t len, size_t* frameEnd)
 {
   if (len < 16) return false;
   int px = -1;
@@ -388,8 +391,12 @@ static bool SML_frameComplete(const uint8_t* buf, size_t len)
   }
   if (px == -1) return false;
   for (int i = px + 8; i + 5 <= (int)len; i++) {
-    if (buf[i]==0x1b && buf[i+1]==0x1b && buf[i+2]==0x1b && buf[i+3]==0x1b && buf[i+4]==0x1a)
-      return (size_t)(i + 8) <= len;   // end escape (4) + 1a (1) + pad (1) + CRC (2)
+    if (buf[i]==0x1b && buf[i+1]==0x1b && buf[i+2]==0x1b && buf[i+3]==0x1b && buf[i+4]==0x1a) {
+      size_t end = (size_t)(i + 8);   // end escape (4) + 1a (1) + pad (1) + CRC (2)
+      if (end > len) return false;
+      *frameEnd = end;
+      return true;
+    }
   }
   return false;
 }
@@ -427,7 +434,8 @@ void handle_Telegram_receive()
   // Parse as soon as a full SML frame is buffered, or after the 30 ms gap (the
   // fallback, and the only trigger for IEC). Frame-complete parsing keeps piled-up
   // telegrams from growing into a 3001 overflow.
-  bool sml_ready = !telegram_discard && SML_frameComplete(telegram_receive_buffer, telegram_receive_bufferIndex);
+  size_t frameEnd  = 0;
+  bool   sml_ready = !telegram_discard && SML_frameComplete(telegram_receive_buffer, telegram_receive_bufferIndex, &frameEnd);
   if (telegram_receive_bufferIndex > 0 &&
       (sml_ready || millis() - lastByteTime > TELEGRAM_TIMEOUT_MS))
   {
@@ -475,7 +483,20 @@ void handle_Telegram_receive()
     if (parsed && temperature_object.isChecked() && !mystrom_PV_object.isChecked())
       LastMeterValue.temperature = current_temperature;
 
-    Telegram_ResetReceiveBuffer();
+    // Keep any bytes already buffered past this frame's end (the start of a
+    // telegram that piled up right behind it) instead of discarding them — that
+    // is the whole point of parsing on frame-complete rather than only on the
+    // gap timeout. A gap-timeout parse has no "next frame" bytes to preserve.
+    if (sml_ready && frameEnd < telegram_receive_bufferIndex)
+    {
+      size_t remaining = telegram_receive_bufferIndex - frameEnd;
+      memmove(telegram_receive_buffer, telegram_receive_buffer + frameEnd, remaining);
+      telegram_receive_bufferIndex = remaining;
+    }
+    else
+    {
+      Telegram_ResetReceiveBuffer();
+    }
   }
 }
 

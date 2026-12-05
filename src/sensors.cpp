@@ -90,12 +90,16 @@ void mystromTask(void *pvParameters)
   (void)pvParameters;
   for (;;) {
     if (g_ms_request && !g_ms_ready) {
-      int r = (mystrom_PV_object.isChecked() && wifi_connected) ? myStrom_try() : -1;
+      // No WiFi yet (e.g. the boot snapshot runs before the connection is up) skips
+      // the attempt without counting it as a failure, so the status UI shows "not
+      // requested" rather than "failed" during that window.
+      bool attempt = mystrom_PV_object.isChecked() && wifi_connected;
+      int  r       = attempt ? myStrom_try() : -1;
       if (r == 1) { mystrom_ok_at = millis(); mystrom_failed_at = 0; }
       else {
         g_ms_solar = METER_VALUE_NONE;   // gap, never a stale value
         g_ms_temp  = METER_VALUE_NONE;
-        mystrom_failed_at = millis();
+        if (attempt) mystrom_failed_at = millis();
       }
       g_ms_ready = true;                 // release: the store may now commit
     }
