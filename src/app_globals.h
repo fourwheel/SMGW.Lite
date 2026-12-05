@@ -3,15 +3,15 @@
 // Include this header in any .cpp file that needs access to these globals.
 
 #include <Arduino.h>
-#include <IotWebConf.h>
-#include <IotWebConfUsing.h>
 #include <WiFi.h>
+#include <WebServer.h>
+#include <DNSServer.h>
 #include <HardwareSerial.h>
+#include "config_store.h"
 
 // Hardware
 extern WebServer      server;
 extern DNSServer      dnsServer;
-extern IotWebConf     iotWebConf;
 extern HardwareSerial mySerial;
 
 // Hardware defines (from platformio.ini build flags: RX_PIN, TX_PIN)
@@ -19,8 +19,8 @@ extern HardwareSerial mySerial;
 #define LED_BUILTIN 2
 #endif
 #define STATUS_PIN LED_BUILTIN
-// When CONFIG_PIN is pulled to ground on startup, IotWebConf builds its AP with
-// the initial password (e.g. in case of a lost password).
+// When CONFIG_PIN is pulled to ground on startup, the AP opens with the
+// default password "password" (e.g. in case of a lost password), see wifi_manager.
 #define CONFIG_PIN 5
 
 // Telegram receive buffer
@@ -38,38 +38,21 @@ extern unsigned long g_wifiSetupStartedAt;
 extern unsigned long g_apStopAt;
 extern bool          redirect_to_sysinfo;
 
-// IotWebConf parameter groups
-extern IotWebConfParameterGroup groupTelegram;
-extern IotWebConfParameterGroup groupBackend;
-extern IotWebConfParameterGroup groupTaf;
-extern IotWebConfParameterGroup groupAdditionalMeter;
-extern IotWebConfParameterGroup groupSys;
-extern IotWebConfParameterGroup groupDebug;
+// Settings, defined and loaded by config_store.cpp (schema there). Boolean
+// settings keep the isChecked() interface of the former IotWebConf objects.
+extern CfgFlag led_blink_object;
+extern CfgFlag UseSslCert_object;
+extern CfgFlag taf7_b_object;
+extern CfgFlag taf14_b_object;
+extern CfgFlag mystrom_PV_object;
+extern CfgFlag temperature_object;
+extern CfgFlag config_temperature_object;
+extern CfgFlag config_solar_object;
+extern CfgFlag config_280_object;
+extern CfgFlag DebugSetOffline_object;
+extern CfgFlag DebugFromOtherClient_object;
 
-// IotWebConf parameters
-extern IotWebConfCheckboxParameter activate_IEC_Parser_object;
-extern IotWebConfTextParameter     backend_endpoint_object;
-extern IotWebConfCheckboxParameter led_blink_object;
-extern IotWebConfTextParameter     backend_ID_object;
-extern IotWebConfTextParameter     backend_token_object;
-extern IotWebConfCheckboxParameter taf7_b_object;
-extern IotWebConfNumberParameter   taf7_param_object;
-extern IotWebConfCheckboxParameter taf14_b_object;
-extern IotWebConfNumberParameter   taf14_param_object;
-extern IotWebConfNumberParameter   backend_call_minute_object;
-extern IotWebConfCheckboxParameter mystrom_PV_object;
-extern IotWebConfTextParameter     mystrom_PV_IP_object;
-extern IotWebConfCheckboxParameter temperature_object;
-extern IotWebConfCheckboxParameter UseSslCert_object;
-extern IotWebConfCheckboxParameter DebugSetOffline_object;
-extern IotWebConfCheckboxParameter DebugFromOtherClient_object;
-extern IotWebConfTextParameter     DebugMeterValueFromOtherClientIP_object;
-extern IotWebConfNumberParameter   Meter_Value_Buffer_Size_object;
-extern IotWebConfCheckboxParameter config_temperature_object;
-extern IotWebConfCheckboxParameter config_solar_object;
-extern IotWebConfCheckboxParameter config_280_object;
-
-// Config char buffers (raw values read by IotWebConf)
+// Text and number settings (numbers as decimal text, range-checked by the store)
 extern char backend_endpoint[];
 extern char backend_token[];
 extern char backend_ID[];
@@ -79,9 +62,6 @@ extern char backend_call_minute[];
 extern char Meter_Value_Buffer_Size_Char[];
 extern char mystrom_PV_IP[];
 extern char DebugMeterValueFromOtherClientIP[];
-extern char config_temperature_char[];
-extern char config_solar_char[];
-extern char config_280_char[];
 
 // Backend runtime state
 extern String         backend_host;

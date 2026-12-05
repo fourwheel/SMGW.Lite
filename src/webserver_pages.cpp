@@ -12,6 +12,7 @@
 #include "telegram.h"
 #include "sensors.h"
 #include "brute_patience.h"
+#include "wifi_manager.h"
 
 void Webserver_HandleSysInfo()
 {
@@ -282,7 +283,7 @@ void Webserver_HandleSysInfo()
   s += String(FIRMWARE_VERSION);
   s += R"rawliteral(</div>
 <div class="kv"><span class="kl">Config Version</span>)rawliteral";
-  s += String(CONFIG_VERSION);
+  s += String(CONFIG_SCHEMA);
   s += R"rawliteral(</div>
 <div class="kv"><span class="kl">Build Time</span>)rawliteral";
   s += BUILD_TIMESTAMP;
@@ -339,7 +340,7 @@ void Webserver_HandleSysInfo()
 // ---------------------------------------------------------------------------
 void Webserver_HandleRoot()
 {
-  if (iotWebConf.handleCaptivePortal()) return;
+  if (WifiMgr_handleCaptivePortal()) return;
 
   if (redirect_to_sysinfo) {
     redirect_to_sysinfo = false;

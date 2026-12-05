@@ -10,14 +10,12 @@
 #include "ota_pull.h"
 #include "brute_patience.h"
 #include "version.h"
-#include <IotWebConf.h>
-#include <IotWebConfUsing.h>
+#include "config_store.h"
+#include "wifi_manager.h"
+#include "webserver_config.h"
 #include <WiFi.h>
 #include <Update.h>
-#include "legacy_check.h"
 
-// Forward declarations for functions defined in main.cpp
-void Param_configSaved();
 // Optical handlers — defined in webserver_optical.cpp
 void Webserver_Flashlight();
 void Webserver_PinAssistantDeluxe();
@@ -28,114 +26,6 @@ void Webserver_FlashLongPulse();
 // the connection is confirmed to work — see Webserver_HandleWifiSetup().
 static String g_pendingWifiSsid;
 static String g_pendingWifiPassword;
-
-// ---------------------------------------------------------------------------
-// IotWebConf HTML format provider — customises the /config page appearance
-// ---------------------------------------------------------------------------
-class SmartMeterHtmlFormatProvider : public iotwebconf::HtmlFormatProvider
-{
-protected:
-  String getStyleInner() override {
-    return
-      "*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}"
-      "body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;"
-        "background:#f0f2f7;min-height:100vh;display:flex;flex-direction:column;"
-        "align-items:center;padding:1.5rem 1rem 3rem;gap:.8rem;color:#1a1a1a;}"
-      ".logo{font-size:1.4rem;font-weight:800;color:#1a3799;letter-spacing:-.02em;}"
-      ".back{color:#1a3799;font-size:.85rem;text-decoration:none;width:100%;max-width:500px;}"
-      ".back:hover{text-decoration:underline;}"
-      ".card{background:#fff;border-radius:14px;border:1px solid #d0d8f0;"
-        "padding:1.1rem 1.3rem;width:100%;max-width:500px;}"
-      "div{padding:0;}"
-      "input,select{padding:.55rem .7rem;border:1px solid #d0d8f0;border-radius:8px;"
-        "font-size:.88rem;width:100%;background:#fff;margin-top:.3rem;box-sizing:border-box;}"
-      "input:focus,select:focus{outline:2px solid #1a3799;border-color:#1a3799;}"
-      "input[type=checkbox]{width:auto;margin:8px 6px;transform:scale(1.4);}"
-      "label{font-size:.84rem;font-weight:500;color:#444;display:block;margin-top:.8rem;}"
-      "fieldset{border:1px solid #d0d8f0;border-radius:10px;padding:.8rem 1rem 1rem;"
-        "margin-bottom:.8rem;}"
-      "legend{font-size:.9rem;font-weight:700;color:#1a3799;padding:0 .4rem;}"
-      "button{padding:.68rem;border-radius:8px;background:#1a3799;color:#fff;"
-        "font-size:.88rem;font-weight:700;border:none;cursor:pointer;width:100%;"
-        "margin-top:1rem;min-height:44px;}"
-      "button:hover{background:#142b7a;}"
-      ".de{background:#fff3f3;border:1px solid #ffcccc;border-radius:6px;padding:.4rem;"
-        "margin-top:.3rem;}"
-      ".em{font-size:.78rem;color:#c62828;}"
-      ".c{text-align:center;}"
-      "a{color:#1a3799;text-decoration:none;}"
-      "a:hover{text-decoration:underline;}";
-  }
-  String getBodyInner() override {
-    return "<div class='logo'>&#9889; SmartMeterLite</div>"
-           "<a class='back' href='/sysinfo'>&#8592; Zur&uuml;ck</a>"
-           "<div class='card'>";
-  }
-  String getFormEnd() override {
-    return "<button type='submit'>Speichern</button></form>";
-  }
-  String getFormSaved() override {
-    return "<div style='font-size:.9rem;color:#2e7d32;font-weight:600;padding:.5rem 0;'>"
-           "&#9989; Konfiguration gespeichert &ndash; <a href='/'>Zur Startseite</a></div>";
-  }
-  String getEnd() override { return "</div></body></html>"; }
-  String getHeadExtension() override {
-    return "<link rel='icon' type='image/svg+xml' href='/favicon.ico'>"
-           "<script>document.title='SmartMeterLite – Konfiguration';</script>";
-  }
-};
-
-static SmartMeterHtmlFormatProvider customHtmlFormatProvider;
-
-// ---------------------------------------------------------------------------
-// Param_setup — register all IotWebConf groups and parameters
-// ---------------------------------------------------------------------------
-void Param_setup()
-{
-  groupTelegram.addItem(&activate_IEC_Parser_object);
-  groupBackend.addItem(&backend_endpoint_object);
-  groupBackend.addItem(&backend_ID_object);
-  groupBackend.addItem(&backend_token_object);
-  groupTaf.addItem(&taf7_b_object);
-  groupTaf.addItem(&taf7_param_object);
-  groupTaf.addItem(&taf14_b_object);
-  groupTaf.addItem(&taf14_param_object);
-  groupBackend.addItem(&backend_call_minute_object);
-  groupTelegram.addItem(&Meter_Value_Buffer_Size_object);
-  groupSys.addItem(&led_blink_object);
-  groupDebug.addItem(&DebugSetOffline_object);
-  groupDebug.addItem(&DebugFromOtherClient_object);
-  groupDebug.addItem(&DebugMeterValueFromOtherClientIP_object);
-
-  groupAdditionalMeter.addItem(&mystrom_PV_object);
-  groupAdditionalMeter.addItem(&mystrom_PV_IP_object);
-  groupAdditionalMeter.addItem(&temperature_object);
-  // Buffer field checkboxes — grouped with the sensors they relate to.
-  // Changing these triggers MeterValue_init_Buffer() via Param_configSaved().
-  groupAdditionalMeter.addItem(&config_temperature_object);
-  groupAdditionalMeter.addItem(&config_solar_object);
-  groupAdditionalMeter.addItem(&config_280_object);
-
-  groupBackend.addItem(&UseSslCert_object);
-
-  iotWebConf.setStatusPin(STATUS_PIN);
-  iotWebConf.setConfigPin(CONFIG_PIN);
-  iotWebConf.addParameterGroup(&groupSys);
-  iotWebConf.addParameterGroup(&groupTelegram);
-  iotWebConf.addParameterGroup(&groupBackend);
-  iotWebConf.addParameterGroup(&groupTaf);
-  iotWebConf.addParameterGroup(&groupAdditionalMeter);
-  iotWebConf.addParameterGroup(&groupDebug);
-
-  iotWebConf.setConfigSavedCallback(&Param_configSaved);
-  iotWebConf.getApTimeoutParameter()->visible = true;
-
-  iotWebConf.skipApStartup();
-  iotWebConf.setHtmlFormatProvider(&customHtmlFormatProvider);
-  iotWebConf.init();
-  iotWebConf.setApTimeoutMs(30000);
-  iotWebConf.setWifiConnectionTimeoutMs(90000);
-}
 
 // ---------------------------------------------------------------------------
 // Webserver_UrlConfig — register all HTTP routes
@@ -180,8 +70,7 @@ void Webserver_UrlConfig()
   server.on("/gen_204",                  [] { server.send(204, "text/plain", ""); });
   server.on("/connecttest.txt",          [] { server.send(200, "text/plain", "Microsoft Connect Test"); });
   server.on("/ncsi.txt",                 [] { server.send(200, "text/plain", "Microsoft NCSI"); });
-  server.on("/config", [] { iotWebConf.handleConfig(); });
-  server.on("/legacyCheck", Webserver_LegacyCheck);
+  server.on("/config", Webserver_HandleConfig);
   server.on("/favicon.ico", [] {
     server.send(200, "image/svg+xml",
       "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'>"
@@ -341,7 +230,7 @@ poll();
   server.on("/sendboth_Task", [] { Webserver_LocationHrefsysinfo(2); Webclient_Send_Meter_Values_to_backend_wrapper(); g_log_upload_full = true; Webclient_Send_Log_to_backend_wrapper(); });
   server.on("/sendLog_Task", [] { Webserver_LocationHrefsysinfo(2); g_log_upload_full = true; Webclient_Send_Log_to_backend_wrapper(); });
   server.on("/sendMeterValues_Task", [] { Webserver_LocationHrefsysinfo(2); Webclient_Send_Meter_Values_to_backend_wrapper(); });
-  server.onNotFound([]() { iotWebConf.handleNotFound(); });
+  server.onNotFound(WifiMgr_handleNotFound);
 
   // OTA update handler
   server.on("/update", HTTP_GET, []() {
@@ -491,10 +380,10 @@ void Webserver_HandleWifiSetup()
     return;
   }
 
-  // IotWebConf stores at most IOTWEBCONF_PASSWORD_LEN - 1 characters. A longer
-  // password (WPA allows 63) would connect now but be saved truncated, so the
-  // device could not reconnect after the next restart - reject it up front.
-  if (password.length() > IOTWEBCONF_PASSWORD_LEN - 1) {
+  // The store keeps at most CFG_WIFI_LEN characters. A longer password (WPA
+  // allows 63) would connect now but be saved truncated, so the device could
+  // not reconnect after the next restart - reject it up front.
+  if (password.length() > CFG_WIFI_LEN) {
     String page = R"rawliteral(<!DOCTYPE html>
 <html lang="de">
 <head>
@@ -505,7 +394,7 @@ void Webserver_HandleWifiSetup()
     page += "</head><body><div class=\"logo\">&#9889; SmartMeterLite</div>"
             "<div class=\"card\"><div class=\"card-title\">WLAN-Passwort zu lang</div>"
             "<p>Das Passwort hat " + String(password.length()) + " Zeichen. Gespeichert werden k&ouml;nnen h&ouml;chstens " +
-            String(IOTWEBCONF_PASSWORD_LEN - 1) + " Zeichen.</p>"
+            String(CFG_WIFI_LEN) + " Zeichen.</p>"
             "<div class=\"btns\"><a class=\"btn\" href=\"/\">Zur&uuml;ck</a></div></div></body></html>";
     server.send(200, "text/html", page);
     return;
@@ -631,7 +520,7 @@ setTimeout(poll, 2000);
   // scan) on the same shared AP/STA radio that's still delivering this very
   // response; starting it earlier was delaying/aborting this request's own
   // TCP connection (ERR_CONNECTION_RESET), the same issue /wifiScan had.
-  iotWebConf.forceApMode(true);
+  WifiMgr_forceAp(true);
   // Passing the known channel (from a prior /wifiScan) skips the multi-channel
   // scan that WiFi.begin() would otherwise do to locate the SSID - that scan
   // hops the shared AP+STA radio across channels and briefly drops the AP the
@@ -660,11 +549,7 @@ void Webserver_ConfirmWifiSetupSuccess()
 
   // Only now that the credentials are confirmed to work are they written
   // to flash — see the comment in Webserver_HandleWifiSetup().
-  strncpy(iotWebConf.getWifiSsidParameter()->valueBuffer,     g_pendingWifiSsid.c_str(),     IOTWEBCONF_WORD_LEN - 1);
-  strncpy(iotWebConf.getWifiPasswordParameter()->valueBuffer, g_pendingWifiPassword.c_str(), IOTWEBCONF_WORD_LEN - 1);
-  iotWebConf.getWifiSsidParameter()->valueBuffer[IOTWEBCONF_WORD_LEN - 1]     = '\0';
-  iotWebConf.getWifiPasswordParameter()->valueBuffer[IOTWEBCONF_WORD_LEN - 1] = '\0';
-  iotWebConf.saveConfig();
+  Cfg_setWifi(g_pendingWifiSsid, g_pendingWifiPassword);
   g_pendingWifiPassword = "";
 
   Log_Add(7004);
@@ -747,8 +632,8 @@ void Webserver_HandleWifiStatus()
 // the new credentials would then silently never reach flash and be lost on
 // the next reboot, even though the device is connected right now; and the
 // forced AP would keep running alongside the STA connection forever, since
-// nothing else clears g_wifiSetupPending in this case (IotWebConf's own AP
-// timeout doesn't help either — forceApMode(true) makes it stay in AP mode
+// nothing else clears g_wifiSetupPending in this case (the AP timeout doesn't
+// help either — WifiMgr_forceAp(true) makes it stay in AP mode
 // unconditionally).
 //
 // Uses the same SSID check as Webserver_HandleWifiStatus() so a connection

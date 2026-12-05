@@ -202,7 +202,7 @@ void Webclient_send_log_to_backend()
   logHeader += "?ID=" + String(backend_ID) + "&IP=" + Webclient_deviceIP() + "&RSSI=" + Webclient_rssi();
   logHeader += "&serial=" + SerialScan_activeLabel();
   logHeader += "&fw=" + String(FIRMWARE_VERSION);
-  logHeader += "&cfg=" + String(CONFIG_VERSION);
+  logHeader += "&cfg=" + String(CONFIG_SCHEMA);
   if (!meter_model.isEmpty()) {
     String encoded = meter_model;
     encoded.replace(" ", "%20");

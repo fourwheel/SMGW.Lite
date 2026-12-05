@@ -20,8 +20,6 @@ WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-#include <IotWebConf.h>
-#include <IotWebConfUsing.h> // This loads aliases for easier class names.
 #include <SPIFFS.h>
 #include <WiFi.h>
 #include <ESPmDNS.h>
@@ -52,28 +50,16 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "webserver_backend.h"
 #include "supervisor.h"
 #include "brute_patience.h"
-#include "legacy_check.h"
+#include "config_store.h"
+#include "wifi_manager.h"
 
 #include "build_info.h"
 const String BUILD_TIMESTAMP = String(BUILD_TIMESTAMP_STR);
 const String BUILD_BRANCH = String(BUILD_BRANCH_STR);
 
-// -- Initial name of the Thing. Used e.g. as SSID of the own Access Point.
-char thingName[20] = "SMGWLite"; // mutable — staticDelay suffix appended in setup()
-
-// -- Initial password to connect to the Thing, when it creates an own Access Point.
-const char wifiInitialApPassword[] = "password";
-
-// ---------------------------------------------------------------------------
-// Zero-touch deployment — pre-configured WiFi credentials.
-// Credentials are defined in wifi_credentials.h (gitignored).
-// Copy src/wifi_credentials.h.example to src/wifi_credentials.h and fill in your values.
-// ---------------------------------------------------------------------------
-#include "wifi_credentials.h"
-
-#define STRING_LEN 128
-#define ID_LEN 4
-#define NUMBER_LEN 5
+// Zero-touch deployment: the default WiFi and backend credentials come from
+// wifi_credentials.h (gitignored, copy src/wifi_credentials.h.example); they
+// are the schema defaults in config_store.cpp.
 
 #include "version.h"
 #include "config_rescue.h"
@@ -147,85 +133,10 @@ WebServer server(80);
 HardwareSerial mySerial(1);
 
 
-// Params, which you can set via webserver
-char backend_endpoint[STRING_LEN];
-char led_blink[STRING_LEN];
-char UseSslCertValue[STRING_LEN];
-char DebugSetOfflineValue[STRING_LEN];
-char DebugMeterValueFromOtherClient[STRING_LEN];
-char DebugMeterValueFromOtherClientIP[STRING_LEN];
-char mystrom_PV[STRING_LEN];
-char mystrom_PV_IP[STRING_LEN];
-char temperature_checkbock[STRING_LEN];
-char backend_token[STRING_LEN];
-char b_taf7[STRING_LEN];
-char taf7_param[NUMBER_LEN];
-char b_taf14[STRING_LEN];
-char taf14_param[NUMBER_LEN];
-char backend_call_minute[NUMBER_LEN];
-char backend_ID[ID_LEN];
-char activate_IEC_Parser[STRING_LEN];
-char Meter_Value_Buffer_Size_Char[NUMBER_LEN] = "0";    // 0 = auto (16 KB reference budget), >0 = manual KB
-
-// ---------------------------------------------------------------------------
-// Config storage for the three optional packed-buffer field flags.
-// Persisted by IotWebConf; read back on every boot and every config-save.
-// The checkboxes appear in the "Additional Meters & Sensors" config group.
-// ---------------------------------------------------------------------------
-char config_temperature_char[STRING_LEN]; // "true" when temperature field is stored in buffer
-char config_solar_char[STRING_LEN];       // "true" when solar/PV field is stored in buffer
-char config_280_char[STRING_LEN];         // "true" when OBIS 2.8.0 field is stored in buffer
-
-IotWebConf iotWebConf(thingName, &dnsServer, &server, wifiInitialApPassword, CONFIG_VERSION);
-// -- You can also use namespace formats e.g.: iotwebconf::TextParameter
-
-
-IotWebConfParameterGroup groupTelegram      = IotWebConfParameterGroup("groupTelegram",      "Telegram Param");
-IotWebConfParameterGroup groupBackend       = IotWebConfParameterGroup("groupBackend",       "Backend Config");
-IotWebConfParameterGroup groupTaf           = IotWebConfParameterGroup("groupTaf",           "Taf config");
-IotWebConfParameterGroup groupAdditionalMeter = IotWebConfParameterGroup("groupAdditionalMeter", "Additional Meters & Sensors");
-IotWebConfParameterGroup groupSys           = IotWebConfParameterGroup("groupSys",           "Advanced Sys Config");
-IotWebConfParameterGroup groupDebug         = IotWebConfParameterGroup("groupDebug",         "Debug Helpers");
-
-IotWebConfCheckboxParameter activate_IEC_Parser_object = IotWebConfCheckboxParameter("- NOT USED -", "activate_IEC_Parser", activate_IEC_Parser, STRING_LEN, false);
-
-IotWebConfTextParameter     backend_endpoint_object     = IotWebConfTextParameter("backend endpoint", "backend_endpoint", backend_endpoint, STRING_LEN);
-IotWebConfCheckboxParameter led_blink_object            = IotWebConfCheckboxParameter("LED Blink", "led_blink", led_blink, STRING_LEN, DNS_FALLBACK_SERVER_INDEX);
-IotWebConfTextParameter     backend_ID_object           = IotWebConfTextParameter("backend ID", "backend_ID", backend_ID, ID_LEN);
-IotWebConfTextParameter     backend_token_object        = IotWebConfTextParameter("backend token", "backend_token", backend_token, STRING_LEN);
-
-IotWebConfCheckboxParameter taf7_b_object               = IotWebConfCheckboxParameter("Taf 7 activated", "b_taf7", b_taf7, STRING_LEN, true);
-IotWebConfNumberParameter   taf7_param_object           = IotWebConfNumberParameter("Taf 7 minute", "taf7_param", taf7_param, NUMBER_LEN, "15", "60...1", "min='1' max='60' step='1'");
-IotWebConfCheckboxParameter taf14_b_object              = IotWebConfCheckboxParameter("Taf 14 activated", "b_taf14", b_taf14, STRING_LEN, true);
-IotWebConfNumberParameter   taf14_param_object          = IotWebConfNumberParameter("Taf 14 Meter Interval (s)", "taf14_param", taf14_param, NUMBER_LEN, "60", "1..100 s", "min='1' max='100' step='1'");
-IotWebConfNumberParameter   backend_call_minute_object  = IotWebConfNumberParameter("backend Call Minute", "backend_call_minute", backend_call_minute, NUMBER_LEN, "2", "", "");
-
-IotWebConfCheckboxParameter mystrom_PV_object       = IotWebConfCheckboxParameter("MyStrom PV", "mystrom_PV", mystrom_PV, STRING_LEN, false);
-IotWebConfTextParameter     mystrom_PV_IP_object    = IotWebConfTextParameter("MyStrom PV IP", "mystrom_PV_IP", mystrom_PV_IP, STRING_LEN);
-IotWebConfCheckboxParameter temperature_object      = IotWebConfCheckboxParameter("Temperature Sensor active", "temperature_checkbock", temperature_checkbock, STRING_LEN, false);
-IotWebConfCheckboxParameter UseSslCert_object       = IotWebConfCheckboxParameter("Wirk-PKI (Use SSL Cert)", "UseSslCertValue", UseSslCertValue, STRING_LEN, true);
-
-IotWebConfCheckboxParameter DebugSetOffline_object           = IotWebConfCheckboxParameter("Set Device offline (Pretend no Wifi)", "DebugWifi", DebugSetOfflineValue, STRING_LEN, false);
-IotWebConfCheckboxParameter DebugFromOtherClient_object      = IotWebConfCheckboxParameter("Get Meter Value from other SMGWLite Client", "DebugFromOtherClient", DebugMeterValueFromOtherClient, STRING_LEN, false);
-IotWebConfTextParameter     DebugMeterValueFromOtherClientIP_object = IotWebConfTextParameter("IP to get Meter Values From", "DebugMeterValueFromOtherClientIP", DebugMeterValueFromOtherClientIP, STRING_LEN);
-
-// Buffer memory budget in KB. The slot count is derived automatically from
-// the entry size (which depends on which fields are enabled), so the total
-// RAM used stays constant regardless of the feature configuration.
-// Reference: 1000 slots * 16 bytes (ts+m180+temp+solar) = 16 KB worked well.
-// 0 = auto: use the reference budget of 16 KB.
-IotWebConfNumberParameter   Meter_Value_Buffer_Size_object   = IotWebConfNumberParameter("Buffer budget (KB, 0=auto)", "Meter_Value_Buffer_Size", Meter_Value_Buffer_Size_Char, NUMBER_LEN, "0", "0=auto (16 KB), or 1...64", "min='0' max='64' step='1'");
-
-// ---------------------------------------------------------------------------
-// Checkboxes for the three optional packed-buffer fields.  (Written by Claude)
-// Shown in the "Additional Meters & Sensors" config group so they appear
-// alongside the sensor settings they relate to.
-// Changing any of these saves & triggers MeterValue_init_Buffer(), which
-// clears the buffer — the UI warns the user if values are pending.
-// ---------------------------------------------------------------------------
-IotWebConfCheckboxParameter config_temperature_object = IotWebConfCheckboxParameter("Store Temperature in buffer", "config_temperature", config_temperature_char, STRING_LEN, false);
-IotWebConfCheckboxParameter config_solar_object       = IotWebConfCheckboxParameter("Store myStrom in buffer",  "config_solar",       config_solar_char,       STRING_LEN, false);
-IotWebConfCheckboxParameter config_280_object         = IotWebConfCheckboxParameter("Store Infeed (2.8.0) in buffer",  "config_280",         config_280_char,         STRING_LEN, false);
+// The settings (backend_endpoint, taf7_b_object, ...) are defined in
+// config_store.cpp. Buffer budget (buf_kb): the slot count is derived from the
+// entry size (which depends on the enabled fields), so the RAM used stays
+// constant; 0 = auto = the 16 KB reference budget (1000 slots * 16 bytes).
 
 
 volatile bool b_send_log_to_backend = false;
@@ -289,71 +200,22 @@ void setup()
   DLOGLN();
   DLOGLN("Starting up...Hello!");
 
-  // Compute staticDelay before Param_setup() so the suffix is visible in the
-  // AP SSID (IotWebConf reads thingName during init() inside Param_setup()).
+  // staticDelay also names the device: "SMGWLite-<n>" is the AP SSID and
+  // hostname as long as no other name is stored.
   {
     uint8_t mac[6];
     WiFi.macAddress(mac);
     uint16_t lastTwoBytes = (mac[4] << 8) | mac[5];
     staticDelay = lastTwoBytes % 60;
-    snprintf(thingName, sizeof(thingName), "SMGWLite-%d", staticDelay);
+    char autoName[20];
+    snprintf(autoName, sizeof(autoName), "SMGWLite-%d", staticDelay);
+    // Imports the pre-1.6.0 IotWebConf settings on the first boot (read-only,
+    // the old blob stays untouched for a rollback), then loads all settings.
+    // Missing values fall back to the defaults, incl. the zero-touch WiFi and
+    // backend credentials from wifi_credentials.h.
+    Cfg_begin(autoName);
   }
-
-  // Zero-touch: seed WiFi credentials so the device connects on first boot
-  // without requiring the AP config portal. Stored values (if any) win.
-  Param_setup(); // calls iotWebConf.init() — loads stored config from NVS
-  LegacyCheck_boot(); // before the zero-touch seeding below changes the live values
-
-  // Before the zero-touch defaults below: a damaged blob must be repaired from
-  // the rescue copy, not filled with wifi_credentials.h defaults.
-  Rescue_restoreIfNeeded();
-
-  // Zero-touch: if no SSID is stored yet (first boot / after flash erase),
-  // write the default credentials directly and persist them to NVS so the
-  // device connects immediately without going through the AP config portal.
-  {
-    bool needsSave = false;
-
-    // WiFi — IotWebConf's mustStayInApMode() requires BOTH the WiFi SSID AND
-    // the AP password to be non-empty before it honours skipApStartup().
-    if (strlen(iotWebConf.getWifiSsidParameter()->valueBuffer) == 0)
-    {
-      strncpy(iotWebConf.getWifiSsidParameter()->valueBuffer,
-              WIFI_DEFAULT_SSID, IOTWEBCONF_WORD_LEN);
-      strncpy(iotWebConf.getWifiPasswordParameter()->valueBuffer,
-              WIFI_DEFAULT_PASSWORD, IOTWEBCONF_WORD_LEN);
-      strncpy(iotWebConf.getApPasswordParameter()->valueBuffer,
-              WIFI_DEFAULT_AP_PASSWORD, IOTWEBCONF_PASSWORD_LEN);
-      needsSave = true;
-      DLOGLN("Zero-touch: WiFi credentials written.");
-    }
-
-    // Backend — set defaults if not yet configured
-    if (strlen(backend_endpoint) == 0)
-    {
-      strncpy(backend_endpoint, DEFAULT_BACKEND_ENDPOINT, STRING_LEN);
-      needsSave = true;
-    }
-    if (strlen(backend_ID) == 0)
-    {
-      strncpy(backend_ID, DEFAULT_BACKEND_ID, ID_LEN);
-      needsSave = true;
-    }
-    if (strlen(backend_token) == 0)
-    {
-      strncpy(backend_token, DEFAULT_BACKEND_TOKEN, STRING_LEN);
-      needsSave = true;
-    }
-
-    if (needsSave)
-    {
-      iotWebConf.saveConfig();
-      DLOGLN("Zero-touch: defaults written to NVS.");
-    }
-  }
-  // Creates the rescue copy on the first boot of 1.5.4 (and refreshes it if the
-  // settings changed outside a config save); a no-op when nothing changed.
-  Rescue_update();
+  WifiMgr_begin();
   cached_taf7_param           = max(1, atoi(taf7_param));
   cached_taf14_param          = max(1, atoi(taf14_param));
   cached_backend_call_minute  = max(1, atoi(backend_call_minute));
@@ -387,8 +249,8 @@ void setup()
   Webclient_loadCertToChar();
   Webclient_splitHostAndPath(String(backend_endpoint), backend_host, backend_path);
 
-  // MeterValue_init_Buffer reads the feature flags from IotWebConf, so it must
-  // be called after iotWebConf.init() (inside Param_setup) has restored them.
+  // MeterValue_init_Buffer reads the buffer field flags, so it must run after
+  // Cfg_begin() has loaded them.
   MeterValue_init_Buffer();
 
   Time_begin();
@@ -416,7 +278,7 @@ void setup()
     read_temperature = true;
   }
 
-  // staticDelay already set above (before Param_setup)
+  // staticDelay already set above (before Cfg_begin)
 
   vTaskPrioritySet(NULL, 3);
   // Priority 2 (was 0 = lowest), equal to the backend upload tasks: on the single-core
@@ -513,7 +375,7 @@ void handle_remote_ota()
 void loop()
 {
   g_loop_heartbeat = millis(); // watched by supervisorTask()
-  iotWebConf.doLoop();
+  WifiMgr_loop();
 
   ArduinoOTA.handle();
   handle_temperature();
@@ -572,6 +434,6 @@ void Param_configSaved()
 
 void Led_update_Blink()
 {
-  if (led_blink_object.isChecked()) iotWebConf.enableBlink();
-  else { iotWebConf.disableBlink(); digitalWrite(LED_BUILTIN, LOW); }
+  WifiMgr_setBlinkEnabled(led_blink_object.isChecked());
+  if (!led_blink_object.isChecked()) digitalWrite(LED_BUILTIN, LOW);
 }

@@ -1,4 +1,7 @@
 #include "legacy_import.h"
+#include "config_store.h"
+#include "log_buffer.h"
+#include <Preferences.h>
 #include <nvs.h>
 
 // Layout of the IotWebConf blob for CONFIG_VERSION "2906": the 4 version bytes,
@@ -68,4 +71,76 @@ void Legacy_fieldText(const uint8_t *blob, const LegacyField &f, char *out)
 {
   memcpy(out, blob + f.offset, f.len);
   out[f.len] = '\0';
+}
+
+static uint32_t crc32(const uint8_t *data, size_t len)
+{
+  uint32_t crc = 0xFFFFFFFF;
+  for (size_t i = 0; i < len; i++)
+  {
+    crc ^= data[i];
+    for (int b = 0; b < 8; b++) crc = (crc >> 1) ^ (0xEDB88320 & (0 - (crc & 1)));
+  }
+  return ~crc;
+}
+
+void Legacy_import()
+{
+  bool     marker;
+  uint32_t importedCrc;
+  {
+    Preferences p;
+    marker      = p.begin("cfg", true) && p.isKey("imp_crc");
+    importedCrc = marker ? p.getUInt("imp_crc", 0) : 0;
+    p.end();
+  }
+
+  uint8_t *blob = (uint8_t *)malloc(LEGACY_BLOB_SIZE);
+  if (!blob || !Legacy_readBlob(blob))
+  {
+    free(blob);
+    // No blob (new device, or erased flash): the schema defaults and the
+    // zero-touch values apply. The marker (0) keeps this from being logged on
+    // every boot; should an older firmware create a blob later, its CRC
+    // differs and it is imported.
+    if (!marker && blob)
+    {
+      Preferences p;
+      p.begin("cfg", false);
+      p.putUInt("imp_crc", 0);
+      p.end();
+      Log_Add(2002);
+    }
+    return;
+  }
+
+  uint32_t crc = crc32(blob, LEGACY_BLOB_SIZE);
+  if (marker && importedCrc == crc) { free(blob); return; }
+
+  size_t n;
+  const LegacyField *fields = Legacy_fields(n);
+  char val[129];
+  for (size_t i = 0; i < n; i++)
+  {
+    const LegacyField &lf = fields[i];
+    const CfgField *f = lf.key ? Cfg_find(lf.key) : nullptr;
+    if (!f) continue; // dropped setting (AP timeout, IEC parser flag)
+    Legacy_fieldText(blob, lf, val);
+    String text;
+    switch (f->type)
+    {
+      case CfgType::Bool: text = strcmp(val, "selected") == 0 ? "1" : "0"; break;
+      // Out-of-range numbers are clamped; the readers did max(1, atoi()) before.
+      case CfgType::Int:  text = String(constrain(atoi(val), (int)f->min, (int)f->max)); break;
+      case CfgType::Str:  text = String(val).substring(0, f->size - 1); break;
+    }
+    Cfg_put(*f, text);
+  }
+
+  Preferences p;
+  p.begin("cfg", false);
+  p.putUInt("imp_crc", crc); // last: only a complete import counts
+  p.end();
+  free(blob);
+  Log_Add(marker ? 2001 : 2000);
 }

@@ -25,3 +25,10 @@ const LegacyField* Legacy_fields(size_t &count);
 bool Legacy_readBlob(uint8_t *buf);
 // NUL-terminated copy of one field (out must hold f.len + 1 bytes).
 void Legacy_fieldText(const uint8_t *blob, const LegacyField &f, char *out);
+
+// Copies the blob into the settings store (config_store) when it was never
+// imported or has changed since (CRC marker "imp_crc" in "cfg", written last,
+// so an interrupted import simply runs again). A changed blob means an older
+// firmware ran in between (OTA rollback / downgrade) and its settings win.
+// Logs 2000 (first import), 2001 (re-import) or once 2002 (no blob: defaults).
+void Legacy_import();

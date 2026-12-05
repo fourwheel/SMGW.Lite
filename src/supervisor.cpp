@@ -2,6 +2,7 @@
 #include "supervisor.h"
 #include "app_globals.h"
 #include "webserver_main.h"
+#include "wifi_manager.h"
 #include "log_buffer.h"
 #include "debug_log.h"
 #include "time_utils.h"
@@ -31,8 +32,8 @@ void handle_wifi_setup_lifecycle()
   if (g_apStopAt > 0 && millis() >= g_apStopAt)
   {
     g_apStopAt = 0;
-    DLOGLN("WiFi-Setup: AP hold time elapsed, handing over to IotWebConf.");
-    iotWebConf.forceApMode(false); // _forceApMode was true -> triggers changeState(Connecting)
+    DLOGLN("WiFi-Setup: AP hold time elapsed, handing over to the WiFi manager.");
+    WifiMgr_forceAp(false); // forced AP ends -> connects with the newly saved credentials
   }
 
   static unsigned long failSince = 0;
@@ -104,25 +105,20 @@ void handle_check_wifi_connection()
       if (millis() - last_reconnect_attempt > 60000)
       {
         last_reconnect_attempt = millis();
-        // Skip while a /wifiSetup attempt is in flight: it manages
-        // forceApMode() itself, and IotWebConf::forceApMode(false) clears
-        // the internal _forceApMode flag even when it can't leave ApMode
-        // right away (it just logs and stays put) - if that flag is cleared
-        // out from under us, IotWebConf's own AP timeout can tear the AP
-        // down entirely (WiFi.mode(WIFI_STA)) once _apTimeoutMs elapses,
-        // right in the middle of our own connection attempt.
-        if (!g_wifiSetupPending)
+        // Releases an AP still forced by a failed /wifiSetup attempt (the
+        // failure path leaves it forced, so the user can retry). Skipped
+        // while an attempt is in flight: it manages the forced AP itself, and
+        // WifiMgr_forceAp(false) clears the flag even when the AP can't be
+        // left right away - then the AP timeout could tear the AP down in the
+        // middle of the attempt.
+        if (!g_wifiSetupPending && WifiMgr_isAp())
         {
-          iotwebconf::NetworkState state = iotWebConf.getState();
-          if (state == iotwebconf::NetworkState::ApMode)
-          {
-            DLOGLN("AP mode: triggering reconnect via IotWebConf");
-            iotWebConf.forceApMode(false);
-          }
-          // In Connecting state: let IotWebConf manage its own reconnect cycle.
-          // Calling WiFi.begin() here would reset an in-progress association
-          // attempt, making reconnection harder (especially with hidden SSIDs).
+          DLOGLN("AP mode: releasing a forced AP");
+          WifiMgr_forceAp(false);
         }
+        // While connecting, the WiFi manager runs its own cycle. Calling
+        // WiFi.begin() here would reset an in-progress association attempt,
+        // making reconnection harder (especially with hidden SSIDs).
       }
     }
   }
@@ -132,7 +128,7 @@ void handle_check_wifi_connection()
 // handle_backend_recovery
 // Reconnects WiFi if no backend call has been acknowledged for 30 min while
 // WiFi reports connected — covers a link that is up but passes no traffic.
-// IotWebConf notices the disconnect and connects again. Unlike a restart this
+// The WiFi manager notices the disconnect and connects again. Unlike a restart this
 // keeps the RAM buffer, so a backend outage costs no data: the reconnect just
 // repeats until the backend answers again (log 7000).
 // With a long backend interval the limit grows to two intervals + 5 min, so a

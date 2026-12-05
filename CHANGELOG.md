@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0] - unreleased (in development, not tested on devices yet)
+
+### Changed
+- IotWebConf replaced completely. Settings live in Preferences, one NVS key
+  per setting (namespaces `cfg`, `wifi`); adding/removing settings no longer
+  needs a CONFIG_VERSION change that resets all values incl. WiFi.
+- First boot imports the old IotWebConf blob read-only (log 2000; 2001 on
+  re-import after a rollback/downgrade changed it; 2002 no blob). The blob is
+  never written, so a rollback to an older firmware finds it intact.
+- New `wifi_manager` reproduces the IotWebConf WiFi state machine (90 s STA
+  timeout, AP + captive portal, 30 s AP timeout, config pin).
+- New `/config` page generated from the schema: range/length validation,
+  HTML escaping, secrets (passwords, backend token) never sent to the browser.
+- `cfg` reported to the backend is now the schema id `s1` instead of `2906`.
+
 ## [Unreleased]
 
 No firmware change (the 1.5.4 binaries are unchanged); backend and build only.

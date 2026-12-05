@@ -7,6 +7,7 @@
 #include "debug_log.h"
 #include "time_utils.h"
 #include "brute_patience.h"
+#include "wifi_manager.h"
 #include <ArduinoJson.h>
 
 // ---------------------------------------------------------------------------
@@ -437,7 +438,7 @@ void Webserver_ShowTelegram_Raw()
 
 void Webserver_ShowTelegram()
 {
-  if (iotWebConf.handleCaptivePortal()) return;
+  if (WifiMgr_handleCaptivePortal()) return;
 
   String s;
   s.reserve(TELEGRAM_LENGTH * 45 + 1500);

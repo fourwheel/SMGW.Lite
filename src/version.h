@@ -1,8 +1,12 @@
 #pragma once
 #include <sdkconfig.h>
 
-#define FIRMWARE_VERSION "1.5.4"
-#define CONFIG_VERSION   "2906"
+#define FIRMWARE_VERSION "1.6.0"
+// Format of the settings store (config_store.cpp), reported to the backend as
+// "cfg" (clients.cfg_version). "s1" = one NVS key per setting (1.6.0); before,
+// this was IotWebConf's blob version "2906". Adding or removing settings does
+// NOT change it — only a semantic migration of stored values would.
+#define CONFIG_SCHEMA    "s1"
 
 // Build target, sent to the backend as "hw" so it picks the matching binary
 // from fw_releases/v<version>/<target>/. Must match the PlatformIO env names
