@@ -57,6 +57,23 @@ field-test builds into one release.
   only confirm the frame arrived); the 30 ms timeout stays as the fallback and the only
   trigger for IEC 62056-21. UART RX buffer raised from the 256 B default to 2 KB so a
   brief telegramTask stall does not lose bytes at the driver level.
+- `handle_MeterValue_store()`'s 1 Hz throttle could stay bypassed indefinitely: the
+  deferred-myStrom flag was only cleared on a successful commit, so a store rejected
+  for an unrelated reason after myStrom had already resolved (most commonly TAF14's
+  "unchanged for < 15 min" suppression) left it set, turning `handle_MeterValue_store`
+  into a busy-loop running on every `loop()` pass instead of once per second until a
+  value actually changed. The flag is now cleared whenever myStrom isn't the reason
+  for the rejection, not only on commit.
+- A frame-complete SML parse (the pile-up fix above) unconditionally reset the whole
+  receive buffer, discarding any already-buffered start of a second, back-to-back
+  telegram instead of keeping it for the next pass — defeating part of the point of
+  parsing on frame-complete rather than only on the gap timeout. `SML_frameComplete()`
+  now reports the frame's end offset so the leftover bytes are shifted to the front
+  and kept instead of wiped.
+- myStrom's "no WiFi yet" case (e.g. the boot window before the connection is up) was
+  counted as a failed read, showing "failed" in the status UI instead of "not
+  requested" during that window. Restored: that case is skipped without counting as
+  a failure.
 
 Validated in the field on N41 and TA7: myStrom coverage back to ~100 %, `3001`
 overflow eliminated.
