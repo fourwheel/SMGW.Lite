@@ -245,11 +245,11 @@ String Log_StatusCodeToString(int statusCode)
   case 6102: return "Manual update: write error during upload";
   case 6103: return "Manual update: Update.end() failed";
   case 6104: return "Manual update: upload successful, rebooting";
-  case 9002: return "Config: no IotWebConf blob (version 2906) found";
-  case 9010: return "Config: legacy blob matches IotWebConf";
-  case 9011: return "Config: legacy blob differs from IotWebConf";
+  case 2002: return "Config: no IotWebConf blob (version 2906) found";
+  case 2010: return "Config: legacy blob matches IotWebConf";
+  case 2011: return "Config: legacy blob differs from IotWebConf";
   }
-  if (statusCode >= 9100 && statusCode < 9200) return "Config: legacy field #" + String(statusCode - 9100) + " differs";
+  if (statusCode >= 2100 && statusCode < 2200) return "Config: legacy field #" + String(statusCode - 2100) + " differs";
   if (statusCode >= LOG_VALUE_COUNT_BASE) return "# values to transmit: " + String(statusCode - LOG_VALUE_COUNT_BASE);
   if (statusCode < 1000) return "# meter slots to transfer (up to 1.4.1)";
   return "Unknown status code";

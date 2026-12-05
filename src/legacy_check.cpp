@@ -69,7 +69,7 @@ int LegacyCheck_run(String *html)
     Legacy_fieldText(blob, f, val);
     const char *live = liveValue(f.id);
     bool match = live && strncmp(val, live, f.len) == 0;
-    if (!match) { mismatches++; if (!html) Log_Add(9100 + i); }
+    if (!match) { mismatches++; if (!html) Log_Add(2100 + i); }
     if (html) {
       *html += "<tr><td>" + String(f.id) + "</td><td>" + String(f.offset) + "</td><td>" +
                (f.secret ? String(strlen(val)) + " chars" : esc(val)) + "</td><td>" +
@@ -83,7 +83,7 @@ int LegacyCheck_run(String *html)
 void LegacyCheck_boot()
 {
   int m = LegacyCheck_run(nullptr);
-  Log_Add(m == 0 ? 9010 : (m < 0 ? 9002 : 9011));
+  Log_Add(m == 0 ? 2010 : (m < 0 ? 2002 : 2011));
 }
 
 void Webserver_LegacyCheck()
