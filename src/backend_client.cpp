@@ -213,8 +213,22 @@ void Webclient_send_log_to_backend()
   DLOGLN(logHeader);
 
   client.print(logHeader);
-  client.write(logDataBuffer, logBufferSize);
-  uint32_t logCrc = Webclient_crc32(0, logDataBuffer, logBufferSize);
+  // Chunked write with a return-value check, same reasoning as sendRange() in
+  // Webclient_send_meter_values_to_backend(): WiFiClientSecure::write() may
+  // return less than requested, and the old unchecked single write() could
+  // silently send fewer bytes than Content-Length announced. The CRC is only
+  // over what was actually sent, so a partial write still fails the backend's
+  // ack check and the whole (unmodified) log buffer is retried next time.
+  uint32_t logCrc = 0;
+  size_t   logSent = 0;
+  while (logSent < logBufferSize)
+  {
+    size_t toSend = min((size_t)1024, logBufferSize - logSent);
+    size_t sent   = client.write(logDataBuffer + logSent, toSend);
+    if (sent == 0) { DLOGLN("write() returned 0 — aborting log upload"); Log_Add(4001); break; }
+    logCrc = Webclient_crc32(logCrc, logDataBuffer + logSent, sent);
+    logSent += sent;
+  }
   free(logDataBuffer);
 
   // The log only counts as sent if the backend acknowledges exactly this payload.

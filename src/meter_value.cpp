@@ -51,6 +51,25 @@ MeterValue MeterValue_getLast()
   return v;
 }
 MeterValue PrevMeterValue = {};
+// Written by MeterValue_store() (loop()/store task), read field-by-field by the
+// telegram parsers (telegramTask, possibly the other core) for the regression
+// check (log 1208). Same torn-read risk as LastMeterValue above, same fix.
+static portMUX_TYPE prev_meter_value_mux = portMUX_INITIALIZER_UNLOCKED;
+
+void MeterValue_setPrev(const MeterValue &v)
+{
+  portENTER_CRITICAL(&prev_meter_value_mux);
+  PrevMeterValue = v;
+  portEXIT_CRITICAL(&prev_meter_value_mux);
+}
+
+MeterValue MeterValue_getPrev()
+{
+  portENTER_CRITICAL(&prev_meter_value_mux);
+  MeterValue v = PrevMeterValue;
+  portEXIT_CRITICAL(&prev_meter_value_mux);
+  return v;
+}
 
 int  last_init_buffer_kb = -1;
 bool last_init_temp      = false;
@@ -171,6 +190,14 @@ void MeterValue_init_Buffer()
 
   Meter_Value_Buffer_Size = MeterValue_slots_from_budget(budget);
 
+  // Sema_MeterBuffer also guards every read/write of MeterValueBuffer elsewhere
+  // (store, backend upload). Take it here too, so a config save or the
+  // /MeterValue_init_Buffer debug route can never delete[] the buffer out from
+  // under a store or an in-flight upload that's still reading it (use-after-free).
+  // No timeout: Sema_MeterBuffer is held only for bounded operations (a store
+  // pass or a network upload), so this call just waits its turn.
+  xSemaphoreTake(Sema_MeterBuffer, portMAX_DELAY);
+
   if (MeterValueBuffer) {
     delete[] MeterValueBuffer;
     MeterValueBuffer = nullptr;
@@ -181,10 +208,12 @@ void MeterValue_init_Buffer()
   if (!MeterValueBuffer) {
     DLOGLN("MeterValue buffer allocation failed!");
     Log_Add(1002);
+    xSemaphoreGive(Sema_MeterBuffer);
     return;
   }
 
   memset(MeterValueBuffer, 0, total);
+  xSemaphoreGive(Sema_MeterBuffer);
 
   meter_value_override_i      = 0;
   meter_value_NON_override_i  = Meter_Value_Buffer_Size - 1;

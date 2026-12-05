@@ -28,6 +28,13 @@ static uint16_t calculateSML_CRC16(uint8_t* data, size_t len)
 // Searches buffer for OBIS code and returns an HTML table row with the value.
 static String getObisRow(uint8_t* buffer, int prefix, int suffix, uint8_t* code, const char* label, const char* unit, float scaler)
 {
+  // suffix - 12 underflows (huge size_t, far out-of-bounds read loop) if the
+  // telegram is short or the weak start/end detection above mismatched on a
+  // corrupt telegram (no CRC check in this codebase, see telegram.cpp). Bail
+  // out to the "n/a" row below instead of reading past the buffer.
+  if (prefix < 0 || suffix - prefix < 12) {
+    return "<tr><td>" + String(label) + "</td><td>&#x2013;</td><td>&#x2013;</td><td>n/a</td></tr>";
+  }
   for (size_t i = (size_t)prefix; i < (size_t)suffix - 12; i++) {
     if (memcmp(&buffer[i], code, 6) == 0) {
       for (int j = i + 6; j < i + 25; j++) {

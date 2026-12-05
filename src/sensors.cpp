@@ -53,7 +53,12 @@ static int myStrom_try()
   if (client.println() == 0) { Log_Add(5001); client.stop(); return -1; }
 
   char status[32] = {0};
-  client.readBytesUntil('\r', status, sizeof(status));
+  // readBytesUntil() does not null-terminate; if a (misconfigured) host sends a
+  // status line >= sizeof(status) bytes with no '\r', the buffer would be full
+  // with no terminator and strcmp() below reads past it. Cap at sizeof-1 and
+  // terminate explicitly at the actual length read.
+  size_t statusLen = client.readBytesUntil('\r', status, sizeof(status) - 1);
+  status[statusLen] = '\0';
   // 5003 no response within the timeout, 5004 status other than 200 OK, 5005 end of
   // headers not found. 5003/5005 are logged WITHOUT forcing an upload (on a slow
   // myStrom they recur almost every store; an immediate TLS upload each time starves

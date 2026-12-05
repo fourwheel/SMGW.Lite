@@ -179,7 +179,7 @@ bool MeterValue_store(bool override)
     return false;
   }
 
-  PrevMeterValue = snap; // remember last stored value for change detection
+  MeterValue_setPrev(snap); // remember last stored value for change detection (locked, see MeterValue_setLast)
   return true;
 }
 
