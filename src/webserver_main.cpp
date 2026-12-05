@@ -14,6 +14,7 @@
 #include <IotWebConfUsing.h>
 #include <WiFi.h>
 #include <Update.h>
+#include "legacy_check.h"
 
 // Forward declarations for functions defined in main.cpp
 void Param_configSaved();
@@ -180,6 +181,7 @@ void Webserver_UrlConfig()
   server.on("/connecttest.txt",          [] { server.send(200, "text/plain", "Microsoft Connect Test"); });
   server.on("/ncsi.txt",                 [] { server.send(200, "text/plain", "Microsoft NCSI"); });
   server.on("/config", [] { iotWebConf.handleConfig(); });
+  server.on("/legacyCheck", Webserver_LegacyCheck);
   server.on("/favicon.ico", [] {
     server.send(200, "image/svg+xml",
       "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'>"

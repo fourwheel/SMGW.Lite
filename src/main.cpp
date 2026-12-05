@@ -52,6 +52,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "webserver_backend.h"
 #include "supervisor.h"
 #include "brute_patience.h"
+#include "legacy_check.h"
 
 #include "build_info.h"
 const String BUILD_TIMESTAMP = String(BUILD_TIMESTAMP_STR);
@@ -301,6 +302,7 @@ void setup()
   // Zero-touch: seed WiFi credentials so the device connects on first boot
   // without requiring the AP config portal. Stored values (if any) win.
   Param_setup(); // calls iotWebConf.init() — loads stored config from NVS
+  LegacyCheck_boot(); // before the zero-touch seeding below changes the live values
 
   // Before the zero-touch defaults below: a damaged blob must be repaired from
   // the rescue copy, not filled with wifi_credentials.h defaults.
