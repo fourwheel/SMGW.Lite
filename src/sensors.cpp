@@ -14,80 +14,102 @@ unsigned long last_temperature  = 0;
 bool read_temperature           = false;
 int current_temperature         = METER_VALUE_NONE;
 
-// After a failed request, myStrom is skipped for a while: every attempt runs
-// in loop() and blocks it (and with it the web interface) for up to the
-// timeout. If the myStrom accepted the connection but answered too slowly
-// (5003, 5005), it is alive, so it is retried after 1 min; otherwise after
-// 5 min. The pause runs from the start of the failed attempt and the short one
-// is just under 1 min, so with TAF14 = 60 s the next store retries (measured
-// from the end, the timeout would make it skip that store). Whenever no value
-// was read (failure, pause, no WiFi), solar and temperature are
-// METER_VALUE_NONE, so the backend gets a gap (NULL) instead of a stale value
-// or 0.
-static const unsigned long MYSTROM_RETRY_MS      = 5UL * 60 * 1000;
-static const unsigned long MYSTROM_SLOW_RETRY_MS = 55UL * 1000;
-static const int           MYSTROM_TIMEOUT_S     = 5;
-static unsigned long mystrom_failed_at = 0; // millis() at the start of the last failed attempt, 0 = none
-static unsigned long mystrom_retry_ms  = MYSTROM_RETRY_MS; // pause after that failure
-static unsigned long mystrom_ok_at     = 0; // millis() of the last success, 0 = none
-static int           mystrom_power     = 0; // W, from the last successful request (display only)
+// 1.5.3: the myStrom read runs in its own task (mystromTask), triggered once per
+// store (TAF14/TAF7 cadence). A socket read waiting for data is I/O-wait and yields
+// the CPU, so even on the single-core ESP32-C3 it does not starve loop()/telegramTask
+// (unlike a CPU-bound TLS call). We can therefore wait a long time to catch a very
+// slow socket (the field myStrom answers in <0.3 s or very late) WITHOUT blocking
+// loop(). The store does not commit a reading until the task has resolved its value
+// (fresh value, or a gap on any failure), so a reading is never uploaded while its
+// myStrom read is still in flight. A failure stores METER_VALUE_NONE, never a stale
+// value, so the backend gets a NULL gap.
+static const int MYSTROM_TIMEOUT_S = 30;  // generous: the task may block, loop() does not
 
-// Requests /report and writes solar and temperature to LastMeterValue.
-// Returns false if no value was read.
-static bool myStrom_request()
+static unsigned long mystrom_ok_at     = 0; // millis() of the last successful read, 0 = none (status UI)
+static unsigned long mystrom_failed_at = 0; // millis() of the last failed read,     0 = none (status UI)
+static int           mystrom_power     = 0; // W, from the last successful read (display only)
+
+// Handoff task -> store. 32-bit scalars: word-aligned reads/writes are atomic on the
+// ESP32, so no lock. Publish order: values first, then g_ms_ready last (release).
+static volatile int32_t g_ms_solar   = METER_VALUE_NONE;
+static volatile int32_t g_ms_temp    = METER_VALUE_NONE;
+static volatile bool    g_ms_request = false;  // the store asks for a fresh read
+static volatile bool    g_ms_ready   = false;  // the task has resolved it (fresh value or gap)
+
+// One request attempt (runs in mystromTask). On success writes g_ms_solar/g_ms_temp
+// and returns 1; returns 0 on a no-response/truncated read (5003/5005), -1 on any
+// other failure (no connection / bad status / parse).
+static int myStrom_try()
 {
-  if (mystrom_failed_at != 0 && millis() - mystrom_failed_at < mystrom_retry_ms) return false;
-  // No WiFi (e.g. the boot snapshot runs before the connection is up): skip
-  // without counting it as a failure, so it neither logs 5000 nor starts the pause.
-  if (!wifi_connected) return false;
-
-  DLOGLN(F("myStrom_get_Meter_value Connecting..."));
   WiFiClient client;
-  // WiFiClient::setTimeout() takes seconds (connect and every read). This runs
-  // in loop() on every store, so an unreachable myStrom must not block long.
+  // WiFiClient::setTimeout() takes seconds (connect and every read). This runs in a
+  // dedicated task, so a long timeout only blocks that task (I/O-wait yields the CPU).
   client.setTimeout(MYSTROM_TIMEOUT_S);
-  const unsigned long started = millis();
-  mystrom_retry_ms = MYSTROM_RETRY_MS; // set to MYSTROM_SLOW_RETRY_MS below for 5003 / 5005
-  if (!client.connect(mystrom_PV_IP, 80)) { Log_Add(5000); DLOGLN(F("myStrom_get_Meter_value Connection failed")); mystrom_failed_at = started; return false; }
+  if (!client.connect(mystrom_PV_IP, 80)) { Log_Add(5000); return -1; }
 
-  DLOGLN(F("myStrom_get_Meter_value Connected!"));
   client.println(F("GET /report HTTP/1.0"));
   client.print(F("Host: ")); client.println(mystrom_PV_IP);
   client.println(F("Connection: close"));
-  if (client.println() == 0) { Log_Add(5001); client.stop(); mystrom_failed_at = started; return false; }
+  if (client.println() == 0) { Log_Add(5001); client.stop(); return -1; }
 
   char status[32] = {0};
   client.readBytesUntil('\r', status, sizeof(status));
-  // 5003: no response within the timeout, 5004: response other than 200 OK
-  if (status[0] == '\0') { Log_Add(5003); client.stop(); mystrom_failed_at = started; mystrom_retry_ms = MYSTROM_SLOW_RETRY_MS; return false; }
-  if (strcmp(status + 9, "200 OK") != 0) { Log_Add(5004); client.stop(); mystrom_failed_at = started; return false; }
+  // 5003 no response within the timeout, 5004 status other than 200 OK, 5005 end of
+  // headers not found. 5003/5005 are logged WITHOUT forcing an upload (on a slow
+  // myStrom they recur almost every store; an immediate TLS upload each time starves
+  // the next read on the single-core ESP32-C3 — a self-reinforcing log/upload storm).
+  if (status[0] == '\0') { Log_AddWithoutTransmit(5003); client.stop(); return 0; }
+  if (strcmp(status + 9, "200 OK") != 0) { Log_Add(5004); client.stop(); return -1; }
 
   char endOfHeaders[] = "\r\n\r\n";
-  if (!client.find(endOfHeaders)) { Log_Add(5005); client.stop(); mystrom_failed_at = started; mystrom_retry_ms = MYSTROM_SLOW_RETRY_MS; return false; }
+  if (!client.find(endOfHeaders)) { Log_AddWithoutTransmit(5005); client.stop(); return 0; }
 
   JsonDocument doc;
   DeserializationError error = deserializeJson(doc, client);
-  if (error) { Log_Add(5002); client.stop(); mystrom_failed_at = started; return false; }
+  if (error) { Log_Add(5002); client.stop(); return -1; }
 
-  LastMeterValue.temperature = doc["temperature"].as<float>() * 100;
-  // energy_since_boot is in Ws and can be negative (e.g. a battery that charges
-  // and discharges). Stored in 0.1 Wh (Ws / 360): as Ws, int32 would overflow at
-  // ~596 kWh (as<int>() then returns 0), in 0.1 Wh only at ~214 MWh.
-  LastMeterValue.solar       = (int32_t)lround(doc["energy_since_boot"].as<double>() / 360.0);
-  mystrom_power     = (int)lroundf(doc["power"].as<float>());
-  mystrom_ok_at     = millis();
-  mystrom_failed_at = 0;
+  int32_t temp  = (int32_t)(doc["temperature"].as<float>() * 100);
+  // energy_since_boot is in Ws and can be negative (e.g. a battery that charges and
+  // discharges). Stored in 0.1 Wh (Ws / 360): as Ws, int32 would overflow at ~596 kWh
+  // (as<int>() then returns 0), in 0.1 Wh only at ~214 MWh.
+  int32_t solar = (int32_t)lround(doc["energy_since_boot"].as<double>() / 360.0);
+  g_ms_temp     = temp;
+  g_ms_solar    = solar;                                // publish values ...
+  mystrom_power = (int)lroundf(doc["power"].as<float>());
   client.stop();
-  return true;
+  return 1;
 }
 
-void myStrom_get_Meter_value()
+// Worker task: when the store asks for a value (g_ms_request), do one read (up to
+// MYSTROM_TIMEOUT_S) and publish the result — the fresh value, or a gap on any
+// failure. One attempt per store trigger (TAF14/TAF7 cadence); no pause between
+// stores, because blocking this task is free, so every store gets a fresh chance to
+// catch the slow socket. Only this task does myStrom network I/O.
+void mystromTask(void *pvParameters)
 {
-  if (mystrom_PV_object.isChecked() && myStrom_request()) return;
-  LastMeterValue.solar       = METER_VALUE_NONE;
-  // Without myStrom the temperature comes from the DS18B20 (see telegramTask)
-  if (mystrom_PV_object.isChecked()) LastMeterValue.temperature = METER_VALUE_NONE;
+  (void)pvParameters;
+  for (;;) {
+    if (g_ms_request && !g_ms_ready) {
+      int r = (mystrom_PV_object.isChecked() && wifi_connected) ? myStrom_try() : -1;
+      if (r == 1) { mystrom_ok_at = millis(); mystrom_failed_at = 0; }
+      else {
+        g_ms_solar = METER_VALUE_NONE;   // gap, never a stale value
+        g_ms_temp  = METER_VALUE_NONE;
+        mystrom_failed_at = millis();
+      }
+      g_ms_ready = true;                 // release: the store may now commit
+    }
+    vTaskDelay(pdMS_TO_TICKS(100));
+  }
 }
+
+// Store interface (called from MeterValue_store, which is telegram-timestamped).
+// The store requests a read and defers committing until the task has resolved it,
+// so a reading never reaches the upload buffer while its myStrom read is in flight.
+bool myStrom_resultReady()            { return g_ms_ready; }
+void myStrom_requestRead()            { g_ms_request = true; }
+void myStrom_applyResult(MeterValue &v) { v.solar = g_ms_solar; v.temperature = g_ms_temp; }
+void myStrom_resetResult()            { g_ms_request = false; g_ms_ready = false; }
 
 int myStrom_state()
 {

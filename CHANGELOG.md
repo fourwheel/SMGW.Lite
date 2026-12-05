@@ -4,6 +4,63 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.1] - 2026-12-05
+
+Fixes a myStrom coverage regression (100 % under old, pre-1.4.1 firmware down to
+~57 % on N41) and a related telegram-overflow issue, both caused by the myStrom read
+blocking the main loop on the single-core ESP32-C3. Rolls up the 1.5.1–1.5.4
+field-test builds into one release.
+
+### Added
+- WiFi RSSI is reported to the backend: the meter-value and log calls now carry
+  `&RSSI=<dBm>` next to `&IP=`. **Backend:** `config.php` stores it in a new
+  `clients.rssi` column (`ALTER TABLE clients ADD COLUMN rssi SMALLINT NULL` — see
+  `database_setup.md`); older firmware that omits it leaves the column unchanged.
+
+### Changed
+- myStrom read moved into its own FreeRTOS task (`mystromTask`), triggered once per
+  store (TAF14/TAF7 cadence). A socket read waiting for data is I/O-wait and yields
+  the CPU, so even on the single-core ESP32-C3 a long read blocks only that task, not
+  `loop()`/`telegramTask`. The timeout is raised to 30 s to catch a very slow-answering
+  socket (field data: the myStrom answers in <0.3 s or ran into the whole short
+  timeout), without the loop-blocking that forced the short timeout. The store now
+  **defers** committing a reading until the task has resolved the value (fresh value,
+  or a gap on any failure), so a reading is never uploaded while its myStrom read is
+  still in flight; the **timestamp still comes from the SML telegram** (the myStrom
+  value may be slightly older). `myStrom_get_Meter_value()` is replaced by the
+  request/apply/reset interface in `sensors.h`. No NVS/RTC/buffer-layout change.
+- myStrom `5003`/`5005` ("slow": no response / truncated headers within the timeout)
+  are logged with `Log_AddWithoutTransmit()` instead of `Log_Add()`, so they no
+  longer force an immediate log upload. On a slow myStrom these recur almost every
+  store; on the single-core ESP32-C3 the forced TLS upload after each one starved the
+  next read, producing more slow failures — a self-reinforcing log/upload storm (seen
+  on N41: ~118k log entries in 12 days). The entries are still recorded and travel
+  with the next routine upload, so nothing is lost.
+
+### Fixed
+- TAF14 readings drifted off the whole-minute grid (interval crept to ~61 s) once the
+  myStrom read became asynchronous: the store waited ~1 s (the `handle_MeterValue_store`
+  throttle) for the deferred value and anchored the cadence to that later commit pass,
+  so each cycle shifted. Now the cadence is anchored to when the TAF14 trigger fired
+  (`taf14_trigger_ms`), and while a store is deferred the throttle is bypassed so it
+  commits as soon as the value is ready — readings stay on the grid. (This restores the
+  "measured from the start of the store attempt" property from 1.4.7.)
+- `telegramTask` priority raised from 0 (lowest) to 2 (equal to the backend upload
+  tasks). On the single-core ESP32-C3 a multi-second TLS upload starved the priority-0
+  telegramTask, so telegrams piled up in the UART and were read as one >1024 B blob
+  (`3001` overflow). At equal priority the scheduler round-robins per tick, so
+  telegramTask keeps draining the UART while an upload runs.
+- SML telegrams are now parsed as soon as a **complete frame** is in the buffer (start
+  escape `1b1b1b1b 01010101` … end escape `1b1b1b1b 1a` + 3 trailing bytes), not only
+  after the 30 ms inter-telegram gap. Piled-up telegrams are consumed one frame at a
+  time instead of accumulating into a `3001` overflow. No CRC check (the trailing bytes
+  only confirm the frame arrived); the 30 ms timeout stays as the fallback and the only
+  trigger for IEC 62056-21. UART RX buffer raised from the 256 B default to 2 KB so a
+  brief telegramTask stall does not lose bytes at the driver level.
+
+Validated in the field on N41 and TA7: myStrom coverage back to ~100 %, `3001`
+overflow eliminated.
+
 ## [1.5.0] - 2026-12-03
 
 First release that turns the former test-only PIN tool into a real, self-service

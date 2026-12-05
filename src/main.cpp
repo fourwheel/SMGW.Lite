@@ -276,6 +276,12 @@ void setup()
   unsigned long _t = millis();
   while (!Serial && millis() - _t < 3000) delay(10);
 #endif
+  // Larger UART RX buffer (default 256): during a multi-second TLS upload on the
+  // single-core C3, telegrams can pile up before telegramTask drains them; 2 KB keeps
+  // them from being lost at the driver level. Set once before begin() — it persists
+  // across the later re-begins (serial scan, optical pulses). Complements the SML
+  // frame-complete parsing that prevents the 3001 app-buffer overflow.
+  mySerial.setRxBufferSize(2048);
   mySerial.begin(9600, SERIAL_8N1, RX_PIN, TX_PIN);
   SerialConfig_load();  // override with NVS-persisted config if available
   DLOGLN();
@@ -403,7 +409,12 @@ void setup()
   // staticDelay already set above (before Param_setup)
 
   vTaskPrioritySet(NULL, 3);
-  xTaskCreate(telegramTask, "TelegramBot", 3072, NULL, 0, NULL); // ~700 B left with 2048 on the esp32dev (Xtensa) while parsing SML
+  // Priority 2 (was 0 = lowest), equal to the backend upload tasks: on the single-core
+  // ESP32-C3 a multi-second TLS upload used to starve a priority-0 telegramTask, so
+  // telegrams piled up in the UART and were read as one >1024 B blob -> 3001 overflow.
+  // Equal priority round-robins per tick, so telegramTask keeps draining the UART even
+  // while an upload runs. (3072 B stack: ~700 B left with 2048 on the esp32dev while parsing SML.)
+  xTaskCreate(telegramTask, "TelegramBot", 3072, NULL, 2, NULL);
   // Priority above loop() (3): on the single-core ESP32-C3 a busy-looping
   // loop() must not be able to starve the supervisor.
   g_loop_heartbeat = millis();
@@ -414,6 +425,11 @@ void setup()
   // a sweep that was running before a restart resumes from its last checkpoint.
   xTaskCreate(BrutePatience_task, "BrutePatience", 8192, NULL, 1, NULL); // 8 KB: headroom for the plain-HTTP log.php GET (HTTPClient)
   BrutePatience_begin();
+
+  // myStrom read (1.5.3): own task so a long, slow-socket read blocks only here, not
+  // loop() (I/O-wait yields the CPU even on the single-core C3). Idles until the store
+  // requests a read; see sensors.cpp.
+  xTaskCreate(mystromTask, "myStrom", 4096, NULL, 1, NULL); // 4 KB: WiFiClient + ArduinoJson parse
 }
 
 void OTA_setup()

@@ -117,12 +117,20 @@ function update_client_endpoint(string $id, ?string $wireframe = null, ?string $
         if ($o >= 0 && $o <= 255) $ip_octet = $o;     // legacy firmware: octet only
     }
 
+    // RSSI param: WiFi signal strength in dBm (negative). Store only a plausible value.
+    $rssi = null;
+    if (isset($_GET['RSSI']) && is_numeric($_GET['RSSI'])) {
+        $r = (int)$_GET['RSSI'];
+        if ($r <= 0 && $r >= -120) $rssi = $r;
+    }
+
     $sets   = ["endpoint = ?", "last_reading = NOW()"];
     $types  = "s";
     $params = [$endpoint];
 
     if ($ip_full !== null)     { $sets[] = "ip_address = ?";    $types .= "s"; $params[] = $ip_full; }
     if ($ip_octet !== null)    { $sets[] = "ip_last_octet = ?"; $types .= "i"; $params[] = $ip_octet; }
+    if ($rssi !== null)        { $sets[] = "rssi = ?";         $types .= "i"; $params[] = $rssi; }
     if ($wireframe !== null)   { $sets[] = "wireframe = ?";     $types .= "s"; $params[] = $wireframe; }
     if ($fw_version !== null)  { $sets[] = "fw_version = ?";    $types .= "s"; $params[] = $fw_version; }
     if ($cfg_version !== null) { $sets[] = "cfg_version = ?";   $types .= "s"; $params[] = $cfg_version; }
