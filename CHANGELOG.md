@@ -4,10 +4,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.5.4] - 2026-12-05
+## [1.5.1] - 2026-12-05
 
-(Same code as the 1.5.1–1.5.3 field-test builds; version bumped so the backend offers
-it to devices already reporting "1.5.3" — a same-version target is not offered.)
+Fixes a myStrom coverage regression (100 % under old, pre-1.4.1 firmware down to
+~57 % on N41) and a related telegram-overflow issue, both caused by the myStrom read
+blocking the main loop on the single-core ESP32-C3. Rolls up the 1.5.1–1.5.4
+field-test builds into one release.
 
 ### Added
 - WiFi RSSI is reported to the backend: the meter-value and log calls now carry
@@ -25,9 +27,15 @@ it to devices already reporting "1.5.3" — a same-version target is not offered
   **defers** committing a reading until the task has resolved the value (fresh value,
   or a gap on any failure), so a reading is never uploaded while its myStrom read is
   still in flight; the **timestamp still comes from the SML telegram** (the myStrom
-  value may be slightly older). The per-failure skip pause and the immediate retry are
-  gone — every store gets a fresh attempt. `myStrom_get_Meter_value()` is replaced by
-  the request/apply/reset interface in `sensors.h`. No NVS/RTC/buffer-layout change.
+  value may be slightly older). `myStrom_get_Meter_value()` is replaced by the
+  request/apply/reset interface in `sensors.h`. No NVS/RTC/buffer-layout change.
+- myStrom `5003`/`5005` ("slow": no response / truncated headers within the timeout)
+  are logged with `Log_AddWithoutTransmit()` instead of `Log_Add()`, so they no
+  longer force an immediate log upload. On a slow myStrom these recur almost every
+  store; on the single-core ESP32-C3 the forced TLS upload after each one starved the
+  next read, producing more slow failures — a self-reinforcing log/upload storm (seen
+  on N41: ~118k log entries in 12 days). The entries are still recorded and travel
+  with the next routine upload, so nothing is lost.
 
 ### Fixed
 - TAF14 readings drifted off the whole-minute grid (interval crept to ~61 s) once the
@@ -50,35 +58,8 @@ it to devices already reporting "1.5.3" — a same-version target is not offered
   trigger for IEC 62056-21. UART RX buffer raised from the 256 B default to 2 KB so a
   brief telegramTask stall does not lose bytes at the driver level.
 
-## [1.5.2] - 2026-12-04
-
-### Fixed
-- myStrom read: timeout lowered from 10 s back to **2 s** and a **single immediate
-  retry** added on a no-response/truncated read (`5003`/`5005`). Field measurement
-  (N41, diagnostic build) showed the socket answers in **67–306 ms or not at all** —
-  a failing read ran into the *whole* timeout (3× `5003` at ~10010 ms, 3× `5005` at
-  ~10090 ms, zero reads in the 1–9 s range). So a longer timeout recovers nothing and
-  only blocks `loop()` longer on the single-core ESP32-C3; a short timeout plus a
-  fresh retry (which usually hits the ~150 ms fast path) is the actual fix. The
-  read is refactored into `myStrom_try()` (one attempt) + a retry loop; the
-  skip-for-a-while pause after a run of failed attempts is unchanged.
-
-## [1.5.1] - 2026-12-04
-
-### Fixed
-- myStrom `5003`/`5005` ("slow": no response / truncated headers within the timeout)
-  are now logged with `Log_AddWithoutTransmit()` instead of `Log_Add()`, so they no
-  longer force an immediate log upload. On a slow myStrom these recur almost every
-  store; on the single-core ESP32-C3 the forced TLS upload after each one starved the
-  next read, producing more slow failures — a self-reinforcing log/upload storm (seen
-  on N41: ~118k log entries in 12 days, myStrom coverage down to ~57 % vs. 100 % under
-  the old, pre-1.4.1 firmware that simply blocked and waited out the slow socket). The
-  entries are still recorded and travel with the next routine upload, so nothing is
-  lost. No change to the read path.
-- myStrom read timeout raised from 5 s to 10 s (`MYSTROM_TIMEOUT_S`), to catch a
-  socket that answers in 5–10 s. Under test: on a single-core ESP32-C3 a longer
-  blocking read can starve the telegram task, so this is being evaluated on N41/TA7
-  before it is kept.
+Validated in the field on N41 and TA7: myStrom coverage back to ~100 %, `3001`
+overflow eliminated.
 
 ## [1.5.0] - 2026-12-03
 
