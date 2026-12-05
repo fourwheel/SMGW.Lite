@@ -158,6 +158,28 @@ deployed in the field — changing either without a deliberate migration plan
 bricks or resets existing devices. Treat these as requiring explicit sign-off
 before changing, not something to refactor opportunistically.
 
+## Remote devices must stay recoverable
+
+Several devices run unattended in the field with no physical access (e.g.
+N41, TA7). A change must never be able to leave a device unreachable or
+unable to pull a further firmware update, because the only way back from
+that is a site visit:
+- **The IotWebConf/NVS config layout is the most dangerous part of this
+  codebase to touch.** A bad parameter-group/schema change (without bumping
+  `CONFIG_VERSION` and a real migration, or bumping it incorrectly) can make
+  an already-deployed device read garbage WiFi credentials or parameters on
+  its next boot — which can strand it with no WiFi *and* no config AP to fix
+  it from. See the Persistence section above; this is the same constraint,
+  called out again here because it's the single most likely way to actually
+  brick a field device, not just a correctness bug.
+- Never touch OTA/`ArduinoOTA`/backend-update plumbing (`ota_pull.cpp`,
+  `OTA_setup()`, the `fw`/`hw` report, SHA-256 check) without keeping a way
+  for the device to receive the *next* fix — the existing rollback-on-failed-
+  post-update-check is what currently guarantees that; don't weaken it.
+- Never change the WiFi connect/AP-fallback logic
+  (`handle_wifi_setup_lifecycle()`, `handle_check_wifi_connection()`) in a way
+  that could strand a device without WiFi and without its config AP.
+
 ## Conventions
 
 - Comments and log/commit messages in English.
