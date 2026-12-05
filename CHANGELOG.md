@@ -4,6 +4,45 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.2] - 2026-12-05
+
+Fixes 5 bugs found in a code review of 1.5.1's myStrom/telegram changes: a
+use-after-free, an integer-underflow out-of-bounds read, a potential stack
+buffer over-read, a torn-read race, and an unchecked partial write. All are
+low-probability / admin- or edge-case-triggered, not anything seen in the
+field.
+
+### Fixed
+- `MeterValue_init_Buffer()` freed and reallocated `MeterValueBuffer` without
+  taking `Sema_MeterBuffer`. A config save that changes the buffer layout (via
+  `Param_configSaved()`), or the `/MeterValue_init_Buffer` debug endpoint, could
+  race a concurrent store or backend upload that was still reading/writing the
+  old buffer — a use-after-free. The function now takes `Sema_MeterBuffer`
+  around the delete/reallocate, so it waits for any in-flight store/upload
+  instead of freeing the buffer under it.
+- `getObisRow()` (telegram analysis debug page) computed its loop bound as
+  `suffix - 12`; a short or malformed telegram (no CRC check in this codebase)
+  could make `suffix - prefix < 12`, underflowing to a huge `size_t` and
+  reading far past the telegram buffer. Now returns the "n/a" row immediately
+  in that case.
+- myStrom's HTTP status-line read (`readBytesUntil()`) does not null-terminate
+  its buffer; a status line filling the whole 32-byte buffer with no `\r`
+  (e.g. a misconfigured `mystrom_PV_IP` answering with something unexpected)
+  left `status[]` without a terminator, and the following `strcmp()` could
+  read past it. Now explicitly terminated at the actual bytes read.
+- `PrevMeterValue` is written as a whole struct by the store (`loop()`, and on
+  the dual-core target a different core than the telegram parsers) but was
+  read field-by-field by the parsers' regression check (log `1208`) without a
+  lock — the same torn-read risk `LastMeterValue` already has a lock for.
+  Added the same `MeterValue_setPrev()`/`MeterValue_getPrev()` pattern and
+  used it at the parsers' read sites.
+- The log upload's `client.write()` ignored its return value, unlike the
+  meter-value upload's `sendRange()`, which already retries in chunks and
+  checks for a partial write. A partial write on a weak connection now fails
+  the backend ack (CRC only covers what was actually sent) and the unmodified
+  log buffer is retried next time, same as before — but it no longer silently
+  claims to have sent bytes it didn't.
+
 ## [1.5.1] - 2026-12-05
 
 Fixes a myStrom coverage regression (100 % under old, pre-1.4.1 firmware down to
@@ -70,35 +109,6 @@ field-test builds into one release.
   parsing on frame-complete rather than only on the gap timeout. `SML_frameComplete()`
   now reports the frame's end offset so the leftover bytes are shifted to the front
   and kept instead of wiped.
-- `MeterValue_init_Buffer()` freed and reallocated `MeterValueBuffer` without
-  taking `Sema_MeterBuffer`. A config save that changes the buffer layout (via
-  `Param_configSaved()`), or the `/MeterValue_init_Buffer` debug endpoint, could
-  race a concurrent store or backend upload that was still reading/writing the
-  old buffer — a use-after-free. The function now takes `Sema_MeterBuffer`
-  around the delete/reallocate, so it waits for any in-flight store/upload
-  instead of freeing the buffer under it.
-- `getObisRow()` (telegram analysis debug page) computed its loop bound as
-  `suffix - 12`; a short or malformed telegram (no CRC check in this codebase)
-  could make `suffix - prefix < 12`, underflowing to a huge `size_t` and
-  reading far past the telegram buffer. Now returns the "n/a" row immediately
-  in that case.
-- myStrom's HTTP status-line read (`readBytesUntil()`) does not null-terminate
-  its buffer; a status line filling the whole 32-byte buffer with no `\r`
-  (e.g. a misconfigured `mystrom_PV_IP` answering with something unexpected)
-  left `status[]` without a terminator, and the following `strcmp()` could
-  read past it. Now explicitly terminated at the actual bytes read.
-- `PrevMeterValue` is written as a whole struct by the store (`loop()`, and on
-  the dual-core target a different core than the telegram parsers) but was
-  read field-by-field by the parsers' regression check (log `1208`) without a
-  lock — the same torn-read risk `LastMeterValue` already has a lock for.
-  Added the same `MeterValue_setPrev()`/`MeterValue_getPrev()` pattern and
-  used it at the parsers' read sites.
-- The log upload's `client.write()` ignored its return value, unlike the
-  meter-value upload's `sendRange()`, which already retries in chunks and
-  checks for a partial write. A partial write on a weak connection now fails
-  the backend ack (CRC only covers what was actually sent) and the unmodified
-  log buffer is retried next time, same as before — but it no longer silently
-  claims to have sent bytes it didn't.
 - myStrom's "no WiFi yet" case (e.g. the boot window before the connection is up) was
   counted as a failed read, showing "failed" in the status UI instead of "not
   requested" during that window. Restored: that case is skipped without counting as
