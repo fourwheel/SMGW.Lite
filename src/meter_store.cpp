@@ -212,7 +212,11 @@ void handle_MeterValue_store()
     bool     prevWasTaf14 = !last_store_was_override && prevTs > 0;
 
     retVal = MeterValue_store(true);
-    if (meter_store_deferred) { taf_store_deferred_pending = true; xSemaphoreGive(Sema_MeterBuffer); return; }  // myStrom pending -> re-check next pass
+    // Set unconditionally: a rejection unrelated to myStrom (e.g. "unchanged since
+    // prev") must clear a pending flag left by an earlier deferred pass too, or the
+    // 1 s throttle below stays bypassed indefinitely (busy-loops handle_MeterValue_store).
+    taf_store_deferred_pending = meter_store_deferred;
+    if (meter_store_deferred) { xSemaphoreGive(Sema_MeterBuffer); return; }  // myStrom pending -> re-check next pass
     if (retVal == true)
     {
       last_taf7_meter_value   = millis();
@@ -249,7 +253,8 @@ void handle_MeterValue_store()
   else if (MeterValue_trigger_non_override == true)
   {
     retVal = MeterValue_store(false);
-    if (meter_store_deferred) { taf_store_deferred_pending = true; xSemaphoreGive(Sema_MeterBuffer); return; }  // myStrom pending -> re-check next pass
+    taf_store_deferred_pending = meter_store_deferred;
+    if (meter_store_deferred) { xSemaphoreGive(Sema_MeterBuffer); return; }  // myStrom pending -> re-check next pass
     if (retVal == true) { committedNonOverride = true; last_store_was_override = false; }
   }
   xSemaphoreGive(Sema_MeterBuffer);
