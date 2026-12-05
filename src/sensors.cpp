@@ -4,17 +4,7 @@
 #include "meter_value.h"
 #include "log_buffer.h"
 #include "debug_log.h"
-#include "diag_log.h"
 #include <ArduinoJson.h>
-
-#if SMGW_DIAG
-// myStrom read outcome+duration as a device_logs code (see diag_log.h). Used only
-// inside myStrom_request(), where `started` is in scope.
-#define MS_DIAG(idx) Log_AddWithoutTransmit(200000 + (idx) * 20000 + \
-  (int)(millis() - started > 19999UL ? 19999UL : millis() - started))
-#else
-#define MS_DIAG(idx)
-#endif
 
 // Temperature vars
 #define ONE_WIRE_BUS 4
@@ -55,7 +45,6 @@ static int myStrom_try()
   // WiFiClient::setTimeout() takes seconds (connect and every read). This runs in a
   // dedicated task, so a long timeout only blocks that task (I/O-wait yields the CPU).
   client.setTimeout(MYSTROM_TIMEOUT_S);
-  const unsigned long started = millis();   // per-attempt, for MS_DIAG
   if (!client.connect(mystrom_PV_IP, 80)) { Log_Add(5000); return -1; }
 
   client.println(F("GET /report HTTP/1.0"));
@@ -69,11 +58,11 @@ static int myStrom_try()
   // headers not found. 5003/5005 are logged WITHOUT forcing an upload (on a slow
   // myStrom they recur almost every store; an immediate TLS upload each time starves
   // the next read on the single-core ESP32-C3 — a self-reinforcing log/upload storm).
-  if (status[0] == '\0') { Log_AddWithoutTransmit(5003); MS_DIAG(2); client.stop(); return 0; }
+  if (status[0] == '\0') { Log_AddWithoutTransmit(5003); client.stop(); return 0; }
   if (strcmp(status + 9, "200 OK") != 0) { Log_Add(5004); client.stop(); return -1; }
 
   char endOfHeaders[] = "\r\n\r\n";
-  if (!client.find(endOfHeaders)) { Log_AddWithoutTransmit(5005); MS_DIAG(4); client.stop(); return 0; }
+  if (!client.find(endOfHeaders)) { Log_AddWithoutTransmit(5005); client.stop(); return 0; }
 
   JsonDocument doc;
   DeserializationError error = deserializeJson(doc, client);
@@ -87,7 +76,6 @@ static int myStrom_try()
   g_ms_temp     = temp;
   g_ms_solar    = solar;                                // publish values ...
   mystrom_power = (int)lroundf(doc["power"].as<float>());
-  MS_DIAG(0);
   client.stop();
   return 1;
 }
