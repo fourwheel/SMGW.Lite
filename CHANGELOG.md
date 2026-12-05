@@ -28,6 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`taf14_trigger_ms`), and while a store is deferred the throttle is bypassed so it
   commits as soon as the value is ready — readings stay on the grid. (This restores the
   "measured from the start of the store attempt" property from 1.4.7.)
+- `telegramTask` priority raised from 0 (lowest) to 2 (equal to the backend upload
+  tasks). On the single-core ESP32-C3 a multi-second TLS upload starved the priority-0
+  telegramTask, so telegrams piled up in the UART and were read as one >1024 B blob
+  (`3001` overflow). At equal priority the scheduler round-robins per tick, so
+  telegramTask keeps draining the UART while an upload runs.
 
 ## [1.5.2] - 2026-12-04
 

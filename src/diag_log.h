@@ -17,8 +17,7 @@
 //   myStrom read  -> code 200000 + idx*20000 + min(ms,19999)
 //                    idx: 0 ok, 2 = 5003 (no response), 4 = 5005 (truncated)
 //                    decode: idx = (code-200000)/20000 , ms = (code-200000)%20000
-//   telegram len  -> code 400000 + min(len,99999)   (decode: len = code-400000)
-//   telegram snip -> log.php ?id=<dev>&ev=tg&len=<n>&hex=<first bytes, hex>
+//   telegram      -> log.php ?id=<dev>&ev=tg&len=<n>&hex=<first bytes, hex>  (5-min trace)
 // ---------------------------------------------------------------------------
 #define SMGW_DIAG 1
 
