@@ -32,7 +32,9 @@ static size_t rescueFields(RescueField *f)
   f[n++] = { "be_id",       &backend_ID_object,                    true,  true  };
   f[n++] = { "be_token",    &backend_token_object,                 true,  true  };
   f[n++] = { "thing_name",  iotWebConf.getThingNameParameter(),    false, false };
-  f[n++] = { "ap_pass",     iotWebConf.getApPasswordParameter(),   false, false };
+  // ap_pass is required: IotWebConf stays in AP mode (never joins WiFi) while
+  // the AP password is empty — see the zero-touch comment in main.cpp.
+  f[n++] = { "ap_pass",     iotWebConf.getApPasswordParameter(),   true,  false };
   return n;
 }
 #define RESCUE_FIELDS 7
@@ -116,27 +118,42 @@ void Rescue_restoreIfNeeded()
 
   bool blobOk = blobReadable();
 #ifdef TEST_RESCUE
-  // Test only: simulate a damaged blob — unreadable and a garbled backend ID.
-  //   PowerShell: $env:PLATFORMIO_BUILD_FLAGS="-DTEST_RESCUE"; pio run -e esp32-nodemcu -t upload
+  // Test only: simulate a damaged blob.
+  //   PowerShell: $env:PLATFORMIO_BUILD_FLAGS="-DTEST_RESCUE=1"; pio run -e esp32-nodemcu -t upload
   //               Remove-Item Env:PLATFORMIO_BUILD_FLAGS
+  //   1 = blob unreadable + garbled backend ID (all fields restored)
+  //   2 = blob readable, garbled backend ID only (only the ID restored)
   // Expected: log 2010, rescue=2, meter call accepted under the real ID.
-  blobOk = false;
+  if (TEST_RESCUE == 1) blobOk = false;
   backend_ID[0] = 1; // non-printable -> implausible
 #endif
-  if (blobOk && currentPlausible()) return;
 
-  // RAM only: the device gets online with these values, and the next normal
-  // config save writes them into the blob. Writing the 2.2 KB blob here, on
-  // an NVS that may be the reason it got damaged, could make things worse.
+  // Unreadable blob: every field comes from the copy. Readable blob: only the
+  // implausible fields, so a deliberate change saved later (e.g. a new WiFi)
+  // is never turned back by an older copy.
+  // RAM only: the next normal config save writes the values into the blob.
+  // Writing the 2.2 KB blob here, on an NVS that may be the reason it got
+  // damaged, could make things worse.
+  int restored = 0;
   for (size_t i = 0; i < n; i++)
   {
-    strncpy(f[i].param->valueBuffer, copy[i], f[i].param->getLength() - 1);
-    f[i].param->valueBuffer[f[i].param->getLength() - 1] = '\0';
+    int len = f[i].param->getLength();
+    if (blobOk && plausible(f[i].param->valueBuffer, len, f[i].required, f[i].ascii)) continue;
+    strncpy(f[i].param->valueBuffer, copy[i], len - 1);
+    f[i].param->valueBuffer[len - 1] = '\0';
+    restored++;
   }
+  if (restored == 0) return;
   s_state = 2;
   Log_Add(2010);
   DLOGLN("Config rescue: settings blob unreadable or incomplete, using the rescue copy.");
 }
+
+// A rewrite of the 2241-byte IotWebConf blob needs about 75 free entries on
+// top of the page NVS keeps empty for garbage collection (126 entries). The
+// copy (about 16 entries) is only created or changed while that much stays
+// free, so the safety net never takes the room the blob itself needs.
+#define RESCUE_MIN_FREE_ENTRIES (126 + 75 + 16)
 
 void Rescue_update()
 {
@@ -153,16 +170,30 @@ void Rescue_update()
   Preferences p;
   if (!p.begin(RESCUE_NS, false)) { Log_Add(2011); return; }
 
-  bool same = p.getUChar("ok", 0) == 1;
-  for (size_t i = 0; same && i < n; i++)
-    same = p.isKey(f[i].key) && p.getString(f[i].key, "") == f[i].param->valueBuffer;
-  if (same) { p.end(); if (s_state == 0) s_state = 1; return; }
+  bool marker = p.getUChar("ok", 0) == 1;
+  bool changed[RESCUE_FIELDS];
+  int  nChanged = 0;
+  for (size_t i = 0; i < n; i++)
+  {
+    changed[i] = !p.isKey(f[i].key) || p.getString(f[i].key, "") != f[i].param->valueBuffer;
+    if (changed[i]) nChanged++;
+  }
+  if (marker && nChanged == 0) { p.end(); if (s_state == 0) s_state = 1; return; }
 
-  // Invalidate first, then write, then validate: a power loss in between
-  // leaves no copy rather than a half-old, half-new one.
+  nvs_stats_t st;
+  if (nvs_get_stats(NULL, &st) == ESP_OK && st.free_entries < RESCUE_MIN_FREE_ENTRIES)
+  {
+    p.end(); // an existing copy stays as it is
+    Log_Add(2013);
+    return;
+  }
+
+  // Invalidate first, then write the changed keys, then validate: a power loss
+  // in between leaves no copy rather than a half-old, half-new one.
   bool ok = p.putUChar("ok", 0) == 1;
   for (size_t i = 0; ok && i < n; i++)
   {
+    if (!changed[i]) continue;
     p.putString(f[i].key, f[i].param->valueBuffer);
     ok = p.getString(f[i].key, "\x01") == f[i].param->valueBuffer; // empty values are valid
   }
@@ -182,20 +213,27 @@ int Rescue_state() { return s_state; }
 
 #define BACKUP_INTERVAL_MS (24UL * 3600UL * 1000UL)
 
-// Generation counter instead of a flag: a config save (loop()) that happens
-// while an upload carrying the old settings is in flight bumps s_cfg_gen, so
-// that upload's ack (upload task) cannot mark the new settings as backed up.
-static volatile uint32_t      s_cfg_gen     = 1; // bumped on every config save
-static volatile uint32_t      s_sent_gen    = 0; // generation the backend has
-static volatile uint32_t      s_pending_gen = 0; // generation in the current upload
-static volatile unsigned long s_backup_at   = 0;
+// Set from loop() (config save) and the upload task; plain flags — a race only
+// means one backup more, or one later.
+static volatile bool          s_backup_due      = true;  // send with the next call
+static volatile bool          s_backup_inflight = false; // last call carried it, no ack yet
+static volatile unsigned long s_backup_at       = 0;
 
-void Rescue_backupDue() { s_cfg_gen++; }
+void Rescue_backupDue() { s_backup_due = true; }
 
 String Rescue_backupHeader()
 {
-  if (s_sent_gen == s_cfg_gen && millis() - s_backup_at < BACKUP_INTERVAL_MS) return "";
-  s_pending_gen = s_cfg_gen; // read before the values, so a save during the build re-sends
+  // The previous call carried the backup and was not acknowledged: send this
+  // one without it, so the backup can never be the reason uploads (and with
+  // them OTA offers) keep failing. It is retried on the call after.
+  if (s_backup_inflight) { s_backup_inflight = false; s_backup_due = true; return ""; }
+  if (!s_backup_due && millis() - s_backup_at < BACKUP_INTERVAL_MS) return "";
+  // Never overwrite the backend's copy with defaults or garbage: not after a
+  // rescue (the other settings may be IotWebConf defaults), not from a blob
+  // that does not read back, not with implausible connection settings.
+  if (s_state == 2 || !currentPlausible() || !blobReadable()) return "";
+  s_backup_due      = false;
+  s_backup_inflight = true;
 
   JsonDocument doc;
   doc["thing_name"]   = iotWebConf.getThingNameParameter()->valueBuffer;
@@ -220,16 +258,28 @@ String Rescue_backupHeader()
   doc["dbg_other"]    = DebugFromOtherClient_object.isChecked();
   doc["dbg_other_ip"] = DebugMeterValueFromOtherClientIP;
 
-  // serializeJson escapes control characters, so the value cannot break the
-  // header (no raw CR/LF); non-ASCII is sent as UTF-8.
-  String line = "X-Cfg-Backup: ";
-  serializeJson(doc, line);
+  String json;
+  serializeJson(doc, json);
+
+  // Percent-encoded, so the header value is plain ASCII whatever the settings
+  // contain: ArduinoJson leaves most control bytes and all UTF-8 unescaped, and
+  // a raw control byte would make the server reject the whole request.
+  static const char hex[] = "0123456789ABCDEF";
+  String line;
+  line.reserve(16 + json.length() * 2);
+  line = "X-Cfg-Backup: ";
+  for (size_t i = 0; i < json.length(); i++)
+  {
+    uint8_t c = (uint8_t)json[i];
+    if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') line += (char)c;
+    else { line += '%'; line += hex[c >> 4]; line += hex[c & 0x0F]; }
+  }
   line += "\r\n";
   return line;
 }
 
 void Rescue_backupSent()
 {
-  s_sent_gen  = s_pending_gen;
-  s_backup_at = millis();
+  s_backup_inflight = false;
+  s_backup_at       = millis();
 }

@@ -100,15 +100,15 @@ function fw_update_for(string $id, ?string $fw, ?string $hw): ?array {
 }
 
 // Config backup (FW >= 1.5.4): the device sends its non-secret settings as JSON
-// in the X-Cfg-Backup header once after boot, after a config save and once a
-// day. Stored as-is (re-encoded) for a later restore. Separate statement and
+// in the X-Cfg-Backup header (percent-encoded JSON) once after boot, after a
+// config save and once a day. Stored re-encoded for a later restore. Separate statement and
 // all errors caught: a missing column (migration not yet run) or a bad value
 // must never break the meter upload.
 function store_cfg_backup(string $id): void {
     global $_link;
     $raw = $_SERVER['HTTP_X_CFG_BACKUP'] ?? null;
-    if ($raw === null || $raw === '' || strlen($raw) > 4000) return;
-    $cfg = json_decode($raw, true);
+    if ($raw === null || $raw === '' || strlen($raw) > 8000) return;
+    $cfg = json_decode(rawurldecode($raw), true);
     if (!is_array($cfg)) { error_log("cfg_backup: invalid JSON from $id"); return; }
     $json = json_encode($cfg, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     try {

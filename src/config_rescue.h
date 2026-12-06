@@ -12,13 +12,14 @@
 // The blob itself is never touched by this module.
 
 // Call right after iotWebConf.init() and before the zero-touch defaults: if the
-// blob is unreadable or a required field is missing/garbled, the values from
-// the copy are put into the IotWebConf parameter buffers (RAM only; the blob is
-// rewritten only by a normal config save).
+// blob is unreadable, all values from the copy are put into the IotWebConf
+// parameter buffers; if it is readable, only the missing/garbled required
+// fields are (RAM only; the blob is rewritten only by a normal config save).
 void Rescue_restoreIfNeeded();
 
 // Refresh the copy from the current settings, but only if the blob reads back
-// cleanly and the required fields are plausible. Writes only on a change.
+// cleanly and the required fields are plausible. Writes only the changed keys,
+// and only while enough NVS stays free for a blob rewrite (else log 2013).
 // Called from Param_configSaved() and once at boot.
 void Rescue_update();
 
@@ -27,7 +28,7 @@ void Rescue_update();
 int Rescue_state();
 
 // Config backup on the backend (1.5.4, upload only). The non-secret settings
-// are sent as JSON in the X-Cfg-Backup header of a meter call — once after
+// are sent as percent-encoded JSON in the X-Cfg-Backup header of a meter call — once after
 // boot, after every config save and then once a day — so a device that lost
 // its settings can later get them back from the server (restore comes with the
 // remote config push in 1.6.0). Keys use the 1.6.0 config store names.

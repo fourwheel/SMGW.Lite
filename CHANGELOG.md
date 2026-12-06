@@ -15,17 +15,25 @@ reach the backend, and the backend keeps a copy of every device's settings.
   keys in the namespace `rescue` (`src/config_rescue.cpp`, 16 NVS entries
   on the test device). The
   copy is written at boot and after every config save, but only when the
-  IotWebConf blob reads back without error and the required fields are
-  plausible, so defaults or garbage never replace a good copy. If at boot the
-  blob is unreadable or a required field is empty/garbled, the values from the
-  copy are used (RAM only; the blob is rewritten by the next normal save).
-  New log codes: 2010 copy used, 2011 copy write failed, 2012 copy written.
+  IotWebConf blob reads back without error and the required fields (all but
+  the WiFi password) are plausible, so defaults or garbage never replace a good
+  copy. Only changed keys are written, and only while enough NVS stays free for
+  a later rewrite of the blob (126 + 75 + 16 free entries). If at boot the blob
+  is unreadable, all values from the copy are used; if it is readable, only the
+  empty/garbled required fields are, so a deliberate later change is never
+  turned back (RAM only; the blob is rewritten by the next normal save).
+  New log codes: 2010 copy used, 2011 copy write failed, 2012 copy written,
+  2013 copy not written because the NVS is too full.
   Background: on a test device a blob rewrite on a nearly full NVS left the
   blob partly unreadable and the backend ID empty.
 - **Config backup on the backend.** Once after boot, after every config save
   and once a day, the meter call carries the non-secret settings as JSON in the
-  `X-Cfg-Backup` header (not in the URL, so not in the access log). Passwords
-  and the token are never sent. Keys use the 1.6.0 config-store names, so the
+  `X-Cfg-Backup` header (percent-encoded JSON, not in the URL, so not in the
+  access log). Passwords and the token are never sent (the backend only keeps
+  the token's hash). No backup is sent after a rescue, from an unreadable blob
+  or with implausible settings, so the backend's copy is never replaced by
+  defaults. If a call carrying the backup is not acknowledged, the next call
+  goes without it, so the backup can never block uploads or OTA offers. Keys use the 1.6.0 config-store names, so the
   remote config push planned for 1.6.0 can restore from it.
 - Meter call parameters `rescue=<0 none|1 present|2 used at this boot>` and
   `app=<size of the running app partition>` (1310720 = old default partition

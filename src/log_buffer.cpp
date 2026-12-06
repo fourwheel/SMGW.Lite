@@ -127,6 +127,7 @@ String Log_StatusCodeToString(int statusCode)
   case 2010: return "Config: settings blob unreadable or incomplete - WiFi/backend settings taken from the rescue copy";
   case 2011: return "Config: writing the rescue copy failed";
   case 2012: return "Config: rescue copy written";
+  case 2013: return "Config: rescue copy not written - NVS too full";
   case 1004: return "Feature config applied - buffer reinitialised";
   case 1005: return "call_backend()";
   case 1006: return "Taf 6 meter reading trigger";
