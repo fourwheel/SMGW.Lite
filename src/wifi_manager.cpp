@@ -149,9 +149,11 @@ void WifiMgr_loop()
         forceDefaultPw = false; // the config pin opens the AP once, not forever
       }
 
-      // Online again: the AP goes off. Not while /wifiSetup holds the AP
-      // (forceAp); it releases it itself once the new credentials are confirmed.
-      if (!forceAp && WiFi.status() == WL_CONNECTED)
+      // Online again: the AP goes off - but not while it must stay: /wifiSetup
+      // holds it (forceAp) until the new credentials are confirmed, and as
+      // before with IotWebConf, a config-pin AP stays until its client has
+      // left and a device without AP password stays in the AP.
+      if (!mustStayInAp() && WiFi.status() == WL_CONNECTED)
       {
         staAttempting = false;
         changeState(WmState::OnLine);
