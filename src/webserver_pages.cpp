@@ -340,8 +340,6 @@ void Webserver_HandleSysInfo()
 // ---------------------------------------------------------------------------
 void Webserver_HandleRoot()
 {
-  if (WifiMgr_handleCaptivePortal()) return;
-
   if (redirect_to_sysinfo) {
     redirect_to_sysinfo = false;
     if (wifi_connected) {

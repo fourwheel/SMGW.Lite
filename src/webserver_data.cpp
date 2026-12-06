@@ -438,8 +438,6 @@ void Webserver_ShowTelegram_Raw()
 
 void Webserver_ShowTelegram()
 {
-  if (WifiMgr_handleCaptivePortal()) return;
-
   String s;
   s.reserve(TELEGRAM_LENGTH * 45 + 1500);
   s = R"rawliteral(<!DOCTYPE html>

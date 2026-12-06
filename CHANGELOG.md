@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Attempts pause while a client is joined, at most 10 min. The AP goes off as
   soon as the STA is connected. After a router outage the device is back
   within ~1 min of the router (before: up to ~2 min).
+- No captive portal any more (no DNS catch-all, no redirect of foreign host
+  names): it worked badly on iOS. In AP mode the pages are at
+  http://192.168.4.1/.
 
 ### Changed in 1.6.0-t2
 - The import of a readable IotWebConf blob checks every text value. Found
@@ -60,7 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   re-import after a rollback/downgrade changed it; 2002 no blob). The blob is
   never written, so a rollback to an older firmware finds it intact.
 - New `wifi_manager` reproduces the IotWebConf WiFi state machine (90 s STA
-  timeout, AP + captive portal, config pin). Since 1.6.0-t4 the AP stays up
+  timeout, AP, config pin). Since 1.6.0-t4 the AP stays up
   until the device is online again (see above).
 - New `/config` page generated from the schema: range/length validation,
   HTML escaping, secrets (passwords, backend token) never sent to the browser.

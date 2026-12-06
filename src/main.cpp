@@ -127,7 +127,6 @@ void Param_configSaved();
 void Webserver_LocationHrefsysinfo(int delay);
 
 
-DNSServer dnsServer;
 WebServer server(80);
 
 HardwareSerial mySerial(1);

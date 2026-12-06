@@ -4,7 +4,7 @@
 //  - boot: connect as STA if an SSID and an AP password are set and the config
 //    pin is not pulled low, otherwise open the AP right away
 //  - STA connect timeout 90 s -> AP (SSID = thingName, password = AP password)
-//    with a DNS captive portal
+//    (no captive portal since 1.6.0-t4; open http://192.168.4.1/)
 //  - AP (AP+STA, since 1.6.0-t4): stays up until the device is online again;
 //    the STA is retried in the background every 60 s for at most 20 s, paused
 //    while a client is joined (at most 10 min)
@@ -23,7 +23,4 @@ bool WifiMgr_isOnline();
 void WifiMgr_forceAp(bool force);
 void WifiMgr_setBlinkEnabled(bool enabled);
 
-// Captive portal: redirects requests for foreign host names to the device's
-// own IP. True if the request was answered (the caller must return).
-bool WifiMgr_handleCaptivePortal();
 void WifiMgr_handleNotFound();

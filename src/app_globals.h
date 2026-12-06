@@ -5,13 +5,11 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WebServer.h>
-#include <DNSServer.h>
 #include <HardwareSerial.h>
 #include "config_store.h"
 
 // Hardware
 extern WebServer      server;
-extern DNSServer      dnsServer;
 extern HardwareSerial mySerial;
 
 // Hardware defines (from platformio.ini build flags: RX_PIN, TX_PIN)

@@ -74,8 +74,8 @@ static void changeState(WmState next)
       if (prev == WmState::Connecting || prev == WmState::OnLine) WiFi.disconnect(true);
       WiFi.mode(WIFI_AP_STA); // STA for the background attempts, see STA_RETRY_MS
       WiFi.softAP(thingName, mustUseDefaultPw() ? DEFAULT_AP_PASSWORD : cfg_ap_pass);
-      dnsServer.setErrorReplyCode(DNSReplyCode::NoError);
-      dnsServer.start(53, "*", WiFi.softAPIP());
+      // No captive portal (DNS catch-all) since 1.6.0-t4: iOS handled it
+      // badly. The config pages are reached at http://192.168.4.1/.
       server.begin();
       apClients     = ApClients::None;
       staAttemptAt  = millis(); // the connect timeout just failed: wait a full interval
@@ -86,7 +86,6 @@ static void changeState(WmState next)
     case WmState::Connecting:
       if (prev == WmState::Ap)
       {
-        dnsServer.stop();
         WiFi.softAPdisconnect(true);
         WiFi.mode(WIFI_OFF);
       }
@@ -103,7 +102,6 @@ static void changeState(WmState next)
       if (prev == WmState::Ap)
       {
         // A background attempt (or /wifiSetup) connected: drop the AP, keep the STA.
-        dnsServer.stop();
         WiFi.softAPdisconnect(true);
       }
       MDNS.begin(thingName);
@@ -179,7 +177,6 @@ void WifiMgr_loop()
           staAttemptAt  = millis();
         }
       }
-      dnsServer.processNextRequest();
       server.handleClient();
       break;
     }
@@ -214,31 +211,8 @@ void WifiMgr_forceAp(bool force)
 
 void WifiMgr_setBlinkEnabled(bool enabled) { blinkEnabled = enabled; }
 
-static bool isIp(const String &s)
-{
-  for (size_t i = 0; i < s.length(); i++)
-  {
-    char c = s[i];
-    if (c != '.' && c != ':' && (c < '0' || c > '9')) return false;
-  }
-  return true;
-}
-
-bool WifiMgr_handleCaptivePortal()
-{
-  String host = server.hostHeader();
-  String name = thingName;
-  name.toLowerCase();
-  if (isIp(host) || host.startsWith(name)) return false;
-  server.sendHeader("Location", "http://" + server.client().localIP().toString(), true);
-  server.send(302, "text/plain", "");
-  server.client().stop();
-  return true;
-}
-
 void WifiMgr_handleNotFound()
 {
-  if (WifiMgr_handleCaptivePortal()) return;
   server.sendHeader("Cache-Control", "no-cache, no-store, must-revalidate");
   server.send(404, "text/plain", "Requested a non-existing page\n\nURI: " + server.uri() + "\n");
 }
