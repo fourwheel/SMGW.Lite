@@ -98,6 +98,33 @@ return [
   never installed automatically again on that device (log `6025`); it can
   still be installed from the "Check Remote FW Update" page.
 
+### Stepping stones
+
+`FW_STEPPING_STONES` in `config.php` lists versions a device must have run
+before it is updated past them. A device below a stone is offered the stone
+first, whatever it is assigned. It installs it, validates it (a device never
+installs the next offer before the running update is confirmed, log `6029`)
+and reports the new version; the next call offers the next stone or the
+assigned version. Example with stones `1.5.4` and `1.6.0`, assignment
+`1.6.5`, device on `1.4.6`: 1.4.6 → 1.5.4 → 1.6.0 → 1.6.5, each step with its
+own rollback protection. Downgrades go direct.
+
+- Every stone needs its release in `fw_releases/` for every build target,
+  otherwise devices below it get no update at all (PHP error log names the
+  missing release).
+- A stone that fails on a device is blocked there like any failed version, so
+  that device stays where it is until it is installed manually.
+- Current stones: `1.5.4` (rescue copy and backend config backup, needed
+  before 1.6.0 removes IotWebConf).
+
+### App partition size
+
+Firmware >= 1.5.4 reports the size of its running app partition (`app=`).
+Devices that never got the `min_spiffs` partition table (USB only) have
+1310720 bytes; an offer larger than that is not made (PHP error log). The
+build (`scripts/check_image_size.py`) already refuses images above 1310720
+bytes, so this only matters for hand-made releases.
+
 ## Acknowledgement of uploads
 
 `index.php` and `log.php` answer with `bytes` and `crc32` of the received

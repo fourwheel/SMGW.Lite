@@ -84,6 +84,28 @@ function fw_release_manifest(?string $version, ?string $hw): ?array {
     return $m;
 }
 
+// Stepping stones: versions a device must have run before it is updated past
+// them. A device below a stone gets the stone first, whatever version it is
+// assigned; after it has validated the stone and reports it, the next call
+// offers the next stone or the assigned version. Downgrades go direct.
+// Kept here (in git), not in fw_targets.php, because a stone is a property of
+// the releases, not of a deployment. Every stone needs its release in
+// fw_releases/ for every build target.
+//   1.5.4  creates the rescue copy of the connection settings and the
+//          backend config backup, which 1.6.0 (IotWebConf removal) relies on.
+const FW_STEPPING_STONES = ['1.5.4'];
+
+// Version to offer a device running $fw that is assigned $target.
+function fw_next_step(string $fw, string $target): string {
+    if (version_compare($target, $fw, '<=')) return $target;
+    $stones = FW_STEPPING_STONES;
+    usort($stones, 'version_compare');
+    foreach ($stones as $stone) {
+        if (version_compare($fw, $stone, '<') && version_compare($stone, $target, '<')) return $stone;
+    }
+    return $target;
+}
+
 // fw_update object for a response, or null if the device runs its assigned
 // version. Firmware before 1.4.0 sends no fw/hw and is handled by the old
 // per-device fwupdate/<ID>/manifest.json instead.
@@ -91,12 +113,21 @@ function fw_update_for(string $id, ?string $fw, ?string $hw): ?array {
     if ($fw === null || $hw === null) return null;
     $target = fw_target_version($id);
     if ($target === null || $target === $fw) return null;
-    $m = fw_release_manifest($target, $hw);
+    $offer = fw_next_step($fw, $target);
+    $m = fw_release_manifest($offer, $hw);
     if ($m === null) {
-        error_log("fw_update: release v$target/$hw missing or invalid (device $id)");
+        error_log("fw_update: release v$offer/$hw missing or invalid (device $id, assigned $target)");
         return null;
     }
-    return ['version' => $target, 'sha256' => $m['sha256'], 'size' => (int)$m['size']];
+    // Firmware >= 1.5.4 reports the size of its app partition (app=). Most field
+    // devices still have the old 1310720-byte slot; a larger image would be
+    // refused by the device anyway, so it is not offered at all.
+    $app = $_GET['app'] ?? '';
+    if (is_string($app) && preg_match('/^[0-9]{1,10}$/', $app) && (int)$m['size'] > (int)$app) {
+        error_log("fw_update: v$offer/$hw ({$m['size']} bytes) does not fit the app partition of $id ($app bytes)");
+        return null;
+    }
+    return ['version' => $offer, 'sha256' => $m['sha256'], 'size' => (int)$m['size']];
 }
 
 // Config backup (FW >= 1.5.4): the device sends its non-secret settings as JSON

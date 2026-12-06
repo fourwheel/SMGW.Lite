@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+No firmware change (the 1.5.4 binaries are unchanged); backend and build only.
+
+### Backend
+- **Stepping stones for updates.** `FW_STEPPING_STONES` in `config.php`
+  (currently `1.5.4`): a device below a stone is offered the stone first,
+  whatever version it is assigned, then the next stone or the assigned
+  version. Assigning e.g. 1.6.5 to everyone takes a 1.4.6 device through
+  1.5.4 automatically. See `FW_UPDATE.md`.
+- An update is not offered if the image is larger than the app partition the
+  device reports (`app=`, firmware >= 1.5.4).
+
+### Build
+- `scripts/check_image_size.py` fails the build (both targets) and deletes
+  `firmware.bin` if it exceeds 1310720 bytes, the app slot of the old partition
+  table that 11 of 13 field devices still have. Prints the headroom otherwise.
+
 ## [1.5.4] - 2026-12-06
 
 Safety net ahead of 1.6.0: a device whose settings blob gets damaged can still
