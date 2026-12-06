@@ -5,8 +5,9 @@
 //    pin is not pulled low, otherwise open the AP right away
 //  - STA connect timeout 90 s -> AP (SSID = thingName, password = AP password)
 //    with a DNS captive portal
-//  - AP: back to connecting after 30 s without a client, or as soon as the
-//    last client leaves; stays while a client is connected
+//  - AP (AP+STA, since 1.6.0-t4): stays up until the device is online again;
+//    the STA is retried in the background every 60 s for at most 20 s, paused
+//    while a client is joined (at most 10 min)
 //  - online: WiFi lost -> connecting again
 //  - config pin low at boot, or no AP password: AP with the default password
 //    "password" until the first client has left again
