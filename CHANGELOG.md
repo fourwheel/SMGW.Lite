@@ -4,7 +4,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.6.0] - unreleased (test build 1.6.0-t2 for the local long-term tests)
+## [1.6.0] - unreleased (test build 1.6.0-t3 for the local long-term tests)
+
+### Changed in 1.6.0-t3
+- After a failed WiFi connection the AP stays up 3 min instead of 30 s if
+  nobody joins (30 s was too short to find and join it, seen on Z19 with a
+  wrong WiFi password). Reconnect after a router outage takes at most
+  ~4.5 min instead of ~2 min.
 
 ### Changed in 1.6.0-t2
 - The import of a readable IotWebConf blob checks every text value. Found
@@ -49,7 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   re-import after a rollback/downgrade changed it; 2002 no blob). The blob is
   never written, so a rollback to an older firmware finds it intact.
 - New `wifi_manager` reproduces the IotWebConf WiFi state machine (90 s STA
-  timeout, AP + captive portal, 30 s AP timeout, config pin).
+  timeout, AP + captive portal, config pin). Since 1.6.0-t3 the AP stays up
+  3 min (IotWebConf: 30 s) when nobody joins it, then the STA is retried.
 - New `/config` page generated from the schema: range/length validation,
   HTML escaping, secrets (passwords, backend token) never sent to the browser.
 - `cfg` reported to the backend is now the schema id `s1` instead of `2906`.

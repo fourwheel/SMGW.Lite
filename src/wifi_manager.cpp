@@ -5,11 +5,15 @@
 #include <WiFi.h>
 #include <ESPmDNS.h>
 
-// Timeouts as configured for IotWebConf before 1.6.0 (setWifiConnectionTimeoutMs,
-// setApTimeoutMs): long enough for a slow router after a power cut, short
-// enough that a device with a broken connection soon offers its AP.
+// Connect timeout as configured for IotWebConf before 1.6.0
+// (setWifiConnectionTimeoutMs): long enough for a slow router after a power
+// cut, short enough that a device with a broken connection soon offers its AP.
+// The AP then stays up 3 min if nobody joins (IotWebConf: 30 s). 30 s was too
+// short to find and join it in practice (1.6.0-t2 test, wrong WiFi password).
+// A router outage still never keeps the device in AP mode: it retries the
+// STA every 90 + 180 s, so it is back online at most ~4.5 min after the router.
 static const unsigned long CONNECT_TIMEOUT_MS = 90000;
-static const unsigned long AP_TIMEOUT_MS      = 30000;
+static const unsigned long AP_TIMEOUT_MS      = 180000;
 static const char DEFAULT_AP_PASSWORD[]       = "password"; // config pin / no AP password set
 
 enum class WmState : uint8_t { Boot, Connecting, Ap, OnLine };
