@@ -158,6 +158,13 @@ deployed in the field — changing either without a deliberate migration plan
 bricks or resets existing devices. Treat these as requiring explicit sign-off
 before changing, not something to refactor opportunistically.
 
+Since 1.5.4 the connection settings (WiFi, AP password, thing name, backend
+endpoint/ID/token) are also kept as a rescue copy in the NVS namespace
+`rescue` (`config_rescue.cpp`). It is only written when the IotWebConf blob
+reads back cleanly and the values are plausible, and used (RAM only) when the
+blob is unreadable or a required field is missing. Its key names are part of
+the persistent layout as well; 1.6.0's import reads them as a fallback.
+
 ## Remote devices must stay recoverable
 
 Several devices run unattended in the field with no physical access (e.g.

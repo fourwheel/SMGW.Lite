@@ -13,7 +13,9 @@ CREATE TABLE `clients` (
   `fw_version` varchar(20) DEFAULT NULL COMMENT 'Firmware version string, e.g. 1.2.0',
   `cfg_version` varchar(10) DEFAULT NULL COMMENT 'IotWebConf config schema version, e.g. 2906',
   `ip_address` varchar(15) DEFAULT NULL COMMENT 'Full local IPv4, e.g. 192.168.0.3 (ip_last_octet kept in sync for compatibility)',
-  `rssi` smallint DEFAULT NULL COMMENT 'Last reported WiFi RSSI in dBm (negative, e.g. -72)'
+  `rssi` smallint DEFAULT NULL COMMENT 'Last reported WiFi RSSI in dBm (negative, e.g. -72)',
+  `cfg_backup` text DEFAULT NULL COMMENT 'Last non-secret device settings (JSON, X-Cfg-Backup header, FW >= 1.5.4)',
+  `cfg_backup_at` datetime DEFAULT NULL COMMENT 'When cfg_backup was last received'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 -- Migration for existing installations:
@@ -22,6 +24,7 @@ CREATE TABLE `clients` (
 -- ALTER TABLE `clients` ADD COLUMN `cfg_version` VARCHAR(10) DEFAULT NULL COMMENT 'IotWebConf config schema version, e.g. 2906';
 -- ALTER TABLE `clients` ADD COLUMN `ip_address` VARCHAR(15) DEFAULT NULL COMMENT 'Full local IPv4, e.g. 192.168.0.3' AFTER `ip_last_octet`;
 -- ALTER TABLE `clients` ADD COLUMN `rssi` SMALLINT DEFAULT NULL COMMENT 'Last reported WiFi RSSI in dBm (negative, e.g. -72)' AFTER `ip_address`;
+-- ALTER TABLE `clients` ADD COLUMN `cfg_backup` TEXT DEFAULT NULL COMMENT 'Last non-secret device settings (JSON, X-Cfg-Backup header, FW >= 1.5.4)', ADD COLUMN `cfg_backup_at` DATETIME DEFAULT NULL COMMENT 'When cfg_backup was last received';
 
 -- --------------------------------------------------------
 

@@ -256,6 +256,7 @@ if ($enable_file_log && $id === $log_id && count($entries) > 0) {
 // ---------------------------------------------------------------------------
 $wireframe_str = implode(',', array_keys($active_fields));
 update_client_endpoint($id, $wireframe_str, $fw_version);
+store_cfg_backup($id);
 
 // ---------------------------------------------------------------------------
 // Database: fetch the last known state for this client

@@ -4,6 +4,39 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.4] - 2026-12-06
+
+Safety net ahead of 1.6.0: a device whose settings blob gets damaged can still
+reach the backend, and the backend keeps a copy of every device's settings.
+
+### Added
+- **Rescue copy of the connection settings.** WiFi SSID/password, backend
+  endpoint/ID/token, thing name and AP password are also kept as separate NVS
+  keys in the namespace `rescue` (`src/config_rescue.cpp`, 16 NVS entries
+  on the test device). The
+  copy is written at boot and after every config save, but only when the
+  IotWebConf blob reads back without error and the required fields are
+  plausible, so defaults or garbage never replace a good copy. If at boot the
+  blob is unreadable or a required field is empty/garbled, the values from the
+  copy are used (RAM only; the blob is rewritten by the next normal save).
+  New log codes: 2010 copy used, 2011 copy write failed, 2012 copy written.
+  Background: on a test device a blob rewrite on a nearly full NVS left the
+  blob partly unreadable and the backend ID empty.
+- **Config backup on the backend.** Once after boot, after every config save
+  and once a day, the meter call carries the non-secret settings as JSON in the
+  `X-Cfg-Backup` header (not in the URL, so not in the access log). Passwords
+  and the token are never sent. Keys use the 1.6.0 config-store names, so the
+  remote config push planned for 1.6.0 can restore from it.
+- Meter call parameters `rescue=<0 none|1 present|2 used at this boot>` and
+  `app=<size of the running app partition>` (1310720 = old default partition
+  table, 1966080 = min_spiffs since 1.2.5, which can only be flashed via USB).
+
+### Backend
+- `store_cfg_backup()` (config.php, called from index.php) stores the header
+  in `clients.cfg_backup` / `cfg_backup_at` in its own statement; any error
+  (e.g. migration not yet run) is only logged and never affects the meter
+  upload. Migration: see `database_setup.md`.
+
 ## [1.5.3] - 2026-12-06
 
 Diagnostic release ahead of 1.6.0 (replacement of IotWebConf). Replaces an

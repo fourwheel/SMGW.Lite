@@ -99,6 +99,29 @@ function fw_update_for(string $id, ?string $fw, ?string $hw): ?array {
     return ['version' => $target, 'sha256' => $m['sha256'], 'size' => (int)$m['size']];
 }
 
+// Config backup (FW >= 1.5.4): the device sends its non-secret settings as JSON
+// in the X-Cfg-Backup header once after boot, after a config save and once a
+// day. Stored as-is (re-encoded) for a later restore. Separate statement and
+// all errors caught: a missing column (migration not yet run) or a bad value
+// must never break the meter upload.
+function store_cfg_backup(string $id): void {
+    global $_link;
+    $raw = $_SERVER['HTTP_X_CFG_BACKUP'] ?? null;
+    if ($raw === null || $raw === '' || strlen($raw) > 4000) return;
+    $cfg = json_decode($raw, true);
+    if (!is_array($cfg)) { error_log("cfg_backup: invalid JSON from $id"); return; }
+    $json = json_encode($cfg, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    try {
+        $stmt = mysqli_prepare($_link, "UPDATE clients SET cfg_backup = ?, cfg_backup_at = NOW() WHERE device_id = ?");
+        if ($stmt === false) { error_log("cfg_backup: prepare failed (column missing?)"); return; }
+        mysqli_stmt_bind_param($stmt, "ss", $json, $id);
+        mysqli_stmt_execute($stmt);
+        mysqli_stmt_close($stmt);
+    } catch (Throwable $e) {
+        error_log("cfg_backup: " . $e->getMessage());
+    }
+}
+
 function update_client_endpoint(string $id, ?string $wireframe = null, ?string $fw_version = null, ?string $cfg_version = null): void {
     global $_link;
     $scheme   = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';

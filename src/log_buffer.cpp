@@ -124,6 +124,9 @@ String Log_StatusCodeToString(int statusCode)
   case 1001: return "setup()";
   case 1002: return "Memory Allocation failed";
   case 1003: return "Config saved";
+  case 2010: return "Config: settings blob unreadable or incomplete - WiFi/backend settings taken from the rescue copy";
+  case 2011: return "Config: writing the rescue copy failed";
+  case 2012: return "Config: rescue copy written";
   case 1004: return "Feature config applied - buffer reinitialised";
   case 1005: return "call_backend()";
   case 1006: return "Taf 6 meter reading trigger";

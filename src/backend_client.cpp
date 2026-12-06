@@ -12,6 +12,8 @@
 #include <WiFiClientSecure.h>
 #include <ArduinoJson.h>
 #include <nvs.h> // nvs_get_stats() for the NVS fill level in the meter call
+#include <esp_ota_ops.h> // running app partition size (&app=)
+#include "config_rescue.h"
 
 static TaskHandle_t h_meter_task = NULL;
 static TaskHandle_t h_log_task   = NULL;
@@ -345,9 +347,19 @@ void Webclient_send_meter_values_to_backend()
       header += "&nvs=" + String(st.used_entries) + "," + String(st.free_entries) + "," +
                 String(st.total_entries) + "," + String(st.namespace_count);
   }
+  // Rescue copy state (1.5.4, see config_rescue.h) and the size of the running
+  // app partition: 1310720 = old default table, 1966080 = min_spiffs (1.2.5+,
+  // USB only). An image larger than the slot cannot be pulled by that device.
+  header += "&rescue=" + String(Rescue_state());
+  {
+    const esp_partition_t *app = esp_ota_get_running_partition();
+    if (app) header += "&app=" + String(app->size);
+  }
   header += " HTTP/1.1\r\n";
   header += "Host: " + backend_host + "\r\n";
   header += "X-Auth-Token: " + String(backend_token) + "\r\n";
+  const String cfgBackup = Rescue_backupHeader(); // non-secret settings, see config_rescue.h
+  header += cfgBackup;
   header += "Content-Type: application/octet-stream\r\n";
   header += "Content-Length: " + String(totalPayload) + "\r\n";
   header += "Connection: close\r\n\r\n";
@@ -404,6 +416,7 @@ void Webclient_send_meter_values_to_backend()
   {
     DLOGLN("MeterValues successfully sent");
     MeterValues_clear_Buffer();
+    if (cfgBackup.length()) Rescue_backupSent();
     last_call_backend    = millis();
     last_backend_success = millis();
     Log_AddWithoutTransmit(1021);

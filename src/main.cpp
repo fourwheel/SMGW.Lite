@@ -75,6 +75,7 @@ const char wifiInitialApPassword[] = "password";
 #define NUMBER_LEN 5
 
 #include "version.h"
+#include "config_rescue.h"
 
 
 int staticDelay = 0;
@@ -301,6 +302,10 @@ void setup()
   // without requiring the AP config portal. Stored values (if any) win.
   Param_setup(); // calls iotWebConf.init() — loads stored config from NVS
 
+  // Before the zero-touch defaults below: a damaged blob must be repaired from
+  // the rescue copy, not filled with wifi_credentials.h defaults.
+  Rescue_restoreIfNeeded();
+
   // Zero-touch: if no SSID is stored yet (first boot / after flash erase),
   // write the default credentials directly and persist them to NVS so the
   // device connects immediately without going through the AP config portal.
@@ -344,6 +349,9 @@ void setup()
       DLOGLN("Zero-touch: defaults written to NVS.");
     }
   }
+  // Creates the rescue copy on the first boot of 1.5.4 (and refreshes it if the
+  // settings changed outside a config save); a no-op when nothing changed.
+  Rescue_update();
   cached_taf7_param           = max(1, atoi(taf7_param));
   cached_taf14_param          = max(1, atoi(taf14_param));
   cached_backend_call_minute  = max(1, atoi(backend_call_minute));
@@ -526,6 +534,8 @@ void Param_configSaved()
   Led_update_Blink();
   Webclient_splitHostAndPath(String(backend_endpoint), backend_host, backend_path);
   Log_Add(1003);
+  Rescue_update();
+  Rescue_backupDue();
 
   cached_taf7_param           = max(1, atoi(taf7_param));
   cached_taf14_param          = max(1, atoi(taf14_param));
