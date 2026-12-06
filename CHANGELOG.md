@@ -4,7 +4,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.6.0] - unreleased (test build 1.6.0-t5 for the local long-term tests)
+## [1.6.0] - unreleased (test build 1.6.0-t6 for the local long-term tests)
+
+### Changed in 1.6.0-t6
+- WiFi/AP log codes: 7010 AP opened, 7011 AP closed (online again), 7012
+  first client joined the AP, 7013 last client left, 7014 STA attempt despite
+  a joined client. Only state changes are logged.
+- Background STA attempts pause at most 3 min (t4/t5: 10 min) while a client
+  is joined: a phone that knows the AP joins it by itself and kept Z19
+  offline for ~9 min after the router was back.
 
 ### Changed in 1.6.0-t5
 - The long-term rollback (t1-t4: previous firmware after 12 h without

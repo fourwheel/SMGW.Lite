@@ -135,6 +135,11 @@ SELECT
   WHEN status_code = 7002 THEN 'WiFi setup: connection attempt failed'
   WHEN status_code = 7003 THEN 'WiFi setup: connected to previously-saved network instead of requested SSID'
   WHEN status_code = 7004 THEN 'WiFi setup: connection confirmed, credentials saved'
+  WHEN status_code = 7010 THEN 'WiFi: no connection, AP opened'
+  WHEN status_code = 7011 THEN 'WiFi: online again, AP closed'
+  WHEN status_code = 7012 THEN 'WiFi: client joined the AP'
+  WHEN status_code = 7013 THEN 'WiFi: last client left the AP'
+  WHEN status_code = 7014 THEN 'WiFi: STA attempt despite AP client (3 min limit)'
 
   WHEN status_code = 8000 THEN 'SPIFFS not mounted'
   WHEN status_code = 8001 THEN 'No custom cert, using bundled ISRG Root X1'

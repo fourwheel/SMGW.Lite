@@ -7,7 +7,7 @@
 //    (no captive portal since 1.6.0-t4; open http://192.168.4.1/)
 //  - AP (AP+STA, since 1.6.0-t4): stays up until the device is online again;
 //    the STA is retried in the background every 60 s for at most 20 s, paused
-//    while a client is joined (at most 10 min)
+//    while a client is joined (at most 3 min); logs 7010-7014
 //  - online: WiFi lost -> connecting again
 //  - config pin low at boot, or no AP password: AP with the default password
 //    "password" until the first client has left again

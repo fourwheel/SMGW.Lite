@@ -2,6 +2,7 @@
 #include "config_store.h"
 #include "app_globals.h"
 #include "debug_log.h"
+#include "log_buffer.h"
 #include <WiFi.h>
 #include <ESPmDNS.h>
 
@@ -16,12 +17,16 @@ static const unsigned long CONNECT_TIMEOUT_MS = 90000;
 // radio: during an attempt the AP follows the STA across channels and joined
 // clients drop out. So an attempt runs at most STA_ATTEMPT_MS and is then
 // stopped with WiFi.disconnect() - otherwise the core's auto-reconnect keeps
-// retrying (and hopping) for good. Attempts pause while a client uses the AP,
-// but never longer than STA_RETRY_MAX_MS, so a client that stays joined can
-// never keep a device offline.
+// retrying (and hopping) for good. Attempts pause while a client is joined,
+// but never longer than STA_RETRY_MAX_MS: phones and laptops that know the AP
+// join it by themselves whenever it appears (t4 test: Z19 stayed offline
+// ~9 min after the router was back), so the pause must stay short.
+// Log codes (state changes only, so a long outage does not fill the log):
+// 7010 AP opened, 7011 AP closed (online), 7012 first client joined,
+// 7013 last client left, 7014 STA attempt despite a joined client.
 static const unsigned long STA_RETRY_MS     = 60000;
 static const unsigned long STA_ATTEMPT_MS   = 20000;
-static const unsigned long STA_RETRY_MAX_MS = 600000;
+static const unsigned long STA_RETRY_MAX_MS = 180000;
 static const char DEFAULT_AP_PASSWORD[]       = "password"; // config pin / no AP password set
 
 enum class WmState : uint8_t { Boot, Connecting, Ap, OnLine };
@@ -80,6 +85,7 @@ static void changeState(WmState next)
       apClients     = ApClients::None;
       staAttemptAt  = millis(); // the connect timeout just failed: wait a full interval
       staAttempting = false;
+      Log_Add(7010);
       DLOGLN("WiFi: AP mode");
       break;
 
@@ -103,6 +109,7 @@ static void changeState(WmState next)
       {
         // A background attempt (or /wifiSetup) connected: drop the AP, keep the STA.
         WiFi.softAPdisconnect(true);
+        Log_Add(7011);
       }
       MDNS.begin(thingName);
       MDNS.addService("http", "tcp", 80);
@@ -140,11 +147,12 @@ void WifiMgr_loop()
     case WmState::Ap:
     {
       int stations = WiFi.softAPgetStationNum();
-      if (apClients == ApClients::None && stations > 0) apClients = ApClients::Has;
+      if (apClients != ApClients::Has && stations > 0) { apClients = ApClients::Has; Log_Add(7012); }
       else if (apClients == ApClients::Has && stations == 0)
       {
         apClients      = ApClients::Left;
         forceDefaultPw = false; // the config pin opens the AP once, not forever
+        Log_Add(7013);
       }
 
       // Online again: the AP goes off - but not while it must stay: /wifiSetup
@@ -173,6 +181,7 @@ void WifiMgr_loop()
         {
           WiFi.begin(cfg_ssid, cfg_pass);
           staForced     = stations > 0;
+          if (staForced) Log_Add(7014);
           staAttempting = true;
           staAttemptAt  = millis();
         }

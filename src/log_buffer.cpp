@@ -208,6 +208,11 @@ String Log_StatusCodeToString(int statusCode)
   case 7002: return "WiFi-Setup: connection attempt failed";
   case 7003: return "WiFi-Setup: connected to previously-saved network instead of requested SSID";
   case 7004: return "WiFi-Setup: connection confirmed, credentials saved";
+  case 7010: return "WiFi: no connection - AP opened (STA retried in the background)";
+  case 7011: return "WiFi: online again - AP closed";
+  case 7012: return "WiFi: client joined the AP (background attempts paused, max 3 min)";
+  case 7013: return "WiFi: last client left the AP";
+  case 7014: return "WiFi: STA attempt despite a joined AP client (3 min limit)";
   case 8000: return "Spiffs not mounted";
   case 8001: return "No custom cert, using bundled ISRG Root X1";
   case 8002: return "Cert saved";
