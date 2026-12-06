@@ -85,6 +85,14 @@ static uint32_t crc32(const uint8_t *data, size_t len)
   return ~crc;
 }
 
+// No control bytes (UTF-8 is fine: WiFi names and passwords may contain it).
+static bool textPlausible(const char *s)
+{
+  for (; *s; s++)
+    if ((uint8_t)*s < 0x20 || (uint8_t)*s == 0x7F) return false;
+  return true;
+}
+
 void Legacy_import()
 {
   bool     marker;
@@ -123,6 +131,7 @@ void Legacy_import()
   size_t n;
   const LegacyField *fields = Legacy_fields(n);
   char val[129];
+  bool garbage = false, rescued = false;
   for (size_t i = 0; i < n; i++)
   {
     const LegacyField &lf = fields[i];
@@ -135,10 +144,24 @@ void Legacy_import()
       case CfgType::Bool: text = strcmp(val, "selected") == 0 ? "1" : "0"; break;
       // Out-of-range numbers are clamped; the readers did max(1, atoi()) before.
       case CfgType::Int:  text = String(constrain(atoi(val), (int)f->min, (int)f->max)); break;
-      case CfgType::Str:  text = String(val).substring(0, f->size - 1); break;
+      case CfgType::Str:
+      {
+        // A partly overwritten blob (seen on a nearly full NVS) shows as
+        // control bytes or a missing terminator. For the connection settings
+        // the rescue copy steps in, also for an empty required value (lost
+        // backend ID). Other garbage is not imported: the field keeps its
+        // previous / default value.
+        String copy;
+        if (Rescue_fallback(lf.key, val, min((size_t)lf.len, (size_t)f->size), copy)) { text = copy; rescued = true; break; }
+        if (strnlen(val, lf.len) >= lf.len || !textPlausible(val)) { garbage = true; continue; }
+        text = String(val).substring(0, f->size - 1);
+        break;
+      }
     }
     Cfg_put(*f, text);
   }
+  if (garbage) Log_Add(2003);
+  if (rescued) Log_Add(2014);
 
   Preferences p;
   p.begin("cfg", false);

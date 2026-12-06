@@ -128,6 +128,8 @@ String Log_StatusCodeToString(int statusCode)
   case 2011: return "Config: writing the rescue copy failed";
   case 2012: return "Config: rescue copy written";
   case 2013: return "Config: rescue copy not written - NVS too full";
+  case 2014: return "Config: implausible WiFi/backend setting in the blob - value taken from the rescue copy";
+  case 2003: return "Config: garbage text value in the IotWebConf blob skipped";
   case 1004: return "Feature config applied - buffer reinitialised";
   case 1005: return "call_backend()";
   case 1006: return "Taf 6 meter reading trigger";

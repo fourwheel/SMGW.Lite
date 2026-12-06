@@ -17,6 +17,11 @@
 // in Cfg_begin). True if a copy was imported (log 2010).
 bool Rescue_import();
 
+// For the import of a readable blob: if blobValue is not plausible for the
+// rescue key (garbage, or empty while required - e.g. a lost backend ID) and
+// the copy is valid, out = the copy's value and true. False for other keys.
+bool Rescue_fallback(const char *key, const char *blobValue, size_t size, String &out);
+
 // Refresh the copy from the live settings if they are plausible. Writes only
 // the changed keys, and only while enough NVS stays free (else log 2013).
 // Called at boot and after every settings change.

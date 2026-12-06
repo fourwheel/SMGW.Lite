@@ -4,7 +4,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.6.0] - unreleased (test build 1.6.0-t1 for the local long-term tests)
+## [1.6.0] - unreleased (test build 1.6.0-t2 for the local long-term tests)
+
+### Changed in 1.6.0-t2
+- The import of a readable IotWebConf blob checks every text value. Found
+  on the test device tes (nearly full NVS): a settings save under 1.5.4
+  never reached the flash, and the blob on flash held an empty backend ID
+  and garbage in the last field; 1.6.0-t1 imported that as is, got 403 and
+  rolled back after 15 min (as designed). Now:
+  - WiFi/backend settings that are garbage, or empty although required
+    (e.g. the backend ID), are taken from a valid rescue copy (log 2014,
+    `rescue=2`).
+  - Other text values with control bytes or without terminator are not
+    imported; the field keeps its previous/default value (log 2003).
 
 ### Added
 - **Long-term rollback.** For 7 days of uptime after a validated backend

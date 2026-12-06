@@ -140,6 +140,19 @@ void Rescue_update()
   else    { s_state = 0; Log_Add(2011); }
 }
 
+bool Rescue_fallback(const char *key, const char *blobValue, size_t size, String &out)
+{
+  size_t i = 0;
+  while (i < RESCUE_FIELDS && strcmp(RESCUE_KEYS[i].key, key) != 0) i++;
+  if (i == RESCUE_FIELDS) return false;
+  if (plausible(blobValue, size, RESCUE_KEYS[i].required, RESCUE_KEYS[i].ascii)) return false;
+  char copy[RESCUE_FIELDS][RESCUE_MAX_LEN];
+  if (!readCopy(copy)) return false;
+  out = copy[i];
+  s_state = 2;
+  return true;
+}
+
 int Rescue_state() { return s_state; }
 
 // ---------------------------------------------------------------------------

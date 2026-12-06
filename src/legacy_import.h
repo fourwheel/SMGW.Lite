@@ -30,5 +30,7 @@ void Legacy_fieldText(const uint8_t *blob, const LegacyField &f, char *out);
 // imported or has changed since (CRC marker "imp_crc" in "cfg", written last,
 // so an interrupted import simply runs again). A changed blob means an older
 // firmware ran in between (OTA rollback / downgrade) and its settings win.
-// Logs 2000 (first import), 2001 (re-import) or once 2002 (no blob: defaults).
+// Logs 2000 (first import), 2001 (re-import) or once 2002 (no blob: defaults);
+// additionally 2003 (garbage text value skipped) and 2014 (connection setting
+// taken from the rescue copy).
 void Legacy_import();
