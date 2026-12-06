@@ -34,7 +34,3 @@ bool OtaPull_query(String& version_out);
 
 // True if version failed post-update validation and was rolled back.
 bool OtaPull_isRolledBack(const String& version);
-// Long-term watch after a pulled update (see ota_pull.cpp): call from loop().
-void OtaPull_longTermWatch();
-// Settings were saved on the device: disarms the long-term watch.
-void OtaPull_settingsChangedLocally();

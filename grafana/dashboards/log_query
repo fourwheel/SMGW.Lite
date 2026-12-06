@@ -117,10 +117,6 @@ SELECT
   WHEN status_code = 6027 THEN 'OTA: validation attempt failed — retrying'
   WHEN status_code = 6028 THEN 'OTA: restarted before validation — bootloader rolled back'
   WHEN status_code = 6029 THEN 'OTA: skipped — validation in progress'
-  WHEN status_code = 6030 THEN 'OTA: long-term rollback (12 h no backend after update)'
-  WHEN status_code = 6031 THEN 'OTA: long-term watch ended (7 days)'
-  WHEN status_code = 6032 THEN 'OTA: long-term watch disarmed (settings changed locally)'
-  WHEN status_code = 6033 THEN 'OTA: long-term rollback impossible (previous image invalid)'
 
   WHEN status_code = 6101 THEN 'Manual update: Update.begin() failed'
   WHEN status_code = 6102 THEN 'Manual update: write error during upload'

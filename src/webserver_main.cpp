@@ -354,7 +354,6 @@ function fwPollReboot(){
     HTTPUpload& upload = server.upload();
     if (upload.status == UPLOAD_FILE_START) {
       Serial.printf("Update Start: %s\n", upload.filename.c_str());
-      OtaPull_settingsChangedLocally(); // a hand-flashed image must not inherit the long-term watch
       if (!Update.begin(UPDATE_SIZE_UNKNOWN)) { Update.printError(Serial); Log_Add(6101); }
     } else if (upload.status == UPLOAD_FILE_WRITE) {
       if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) { Update.printError(Serial); Log_Add(6102); }
@@ -554,7 +553,6 @@ void Webserver_ConfirmWifiSetupSuccess()
   Cfg_setWifi(g_pendingWifiSsid, g_pendingWifiPassword);
   Rescue_update();    // the copy must follow, see config_rescue.h
   Rescue_backupDue();
-  OtaPull_settingsChangedLocally(); // the previous firmware would boot with the old WiFi
   g_pendingWifiPassword = "";
 
   Log_Add(7004);

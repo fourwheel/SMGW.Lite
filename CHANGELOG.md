@@ -4,7 +4,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.6.0] - unreleased (test build 1.6.0-t4 for the local long-term tests)
+## [1.6.0] - unreleased (test build 1.6.0-t5 for the local long-term tests)
+
+### Changed in 1.6.0-t5
+- The long-term rollback (t1-t4: previous firmware after 12 h without
+  backend within 7 days of an update, logs 6030-6033) is removed again.
+  Some installations switch their WiFi off every night, so a long time
+  without backend is not a sign of broken firmware. Robustness is ensured by
+  testing all cases on the three test devices for several weeks instead.
+  The 15-min post-update validation with rollback is unchanged; the OTA code
+  is identical to 1.5.4 again. Leftover NVS keys `ota/lt_age`, `ota/lt_fail`
+  on tes and tks are no longer read.
 
 ### Changed in 1.6.0-t4 (replaces t3, which was not distributed)
 - The AP stays up as long as the device is offline. IotWebConf (and t1-t3)
@@ -33,14 +43,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     imported; the field keeps its previous/default value (log 2003).
 
 ### Added
-- **Long-term rollback.** For 7 days of uptime after a validated backend
-  update (counted in persisted 30-min ticks, boots count as a tick), the
-  device rolls back to the previous firmware if it has had no backend contact
-  for 12 h (log 6030). Catches failures the 15-min check cannot see, e.g. WiFi
-  that only breaks after the next router restart. No version block: the
-  backend offers the update again later. Disarmed after 7 days (6031), on a
-  local settings change or a local firmware upload (6032), or if the previous
-  partition cannot be selected (6033).
 - **Rescue copy in 1.6.0.** If the IotWebConf blob cannot be read on the first
   boot, the connection settings come from the 1.5.4 rescue copy (2010) instead
   of the defaults. The copy follows changes made under 1.6.0, so a rollback

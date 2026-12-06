@@ -243,10 +243,6 @@ String Log_StatusCodeToString(int statusCode)
   case 6027: return "OTA pull: validation attempt failed — retrying (up to 15 min after boot)";
   case 6028: return "OTA pull: update restarted before validation — bootloader rolled back";
   case 6029: return "OTA pull: skipped — post-update validation in progress";
-  case 6030: return "OTA pull: no backend contact for 12 h within 7 days after the update — booting the previous firmware";
-  case 6031: return "OTA pull: long-term watch ended (7 days of uptime after the update)";
-  case 6032: return "OTA pull: long-term watch disarmed — settings were changed on the device";
-  case 6033: return "OTA pull: long-term rollback not possible — previous firmware image invalid";
   case 6101: return "Manual update: Update.begin() failed";
   case 6102: return "Manual update: write error during upload";
   case 6103: return "Manual update: Update.end() failed";

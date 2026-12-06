@@ -311,7 +311,6 @@ void OTA_setup()
   ArduinoOTA
     .onStart([]() {
       ota_active = true;
-      OtaPull_settingsChangedLocally(); // a hand-flashed image must not inherit the long-term watch
       String type = (ArduinoOTA.getCommand() == U_FLASH) ? "sketch" : "filesystem";
       Serial.println("Start updating " + type);
     })
@@ -391,7 +390,6 @@ void loop()
   handle_call_backend();
   handle_backend_recovery();
   OtaPull_validate();
-  OtaPull_longTermWatch();
   handle_remote_ota();
 }
 
@@ -404,7 +402,6 @@ void Param_configSaved()
   Log_Add(1003);
   Rescue_update();
   Rescue_backupDue();
-  OtaPull_settingsChangedLocally(); // the previous firmware would not know these settings
 
   cached_taf7_param           = max(1, atoi(taf7_param));
   cached_taf14_param          = max(1, atoi(taf14_param));
