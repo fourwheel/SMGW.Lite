@@ -10,11 +10,11 @@ Diagnostic release ahead of 1.6.0 (replacement of IotWebConf). Replaces an
 earlier, never released 1.5.3 test build (myStrom task) that ran on N41/TA7.
 
 ### Added
-- The NVS fill level is logged once at boot and sent with the first log
-  upload: 21000 + used entries, 22000 + free entries, 23000 + total entries,
-  24000 + number of namespaces. 1.6.0 needs room next to the old IotWebConf
-  blob; a test device with leftovers of other firmware had only ~100 usable
-  entries left, which corrupted the blob when it was rewritten.
+- Every meter-value call carries the NVS fill level as GET parameter
+  `nvs=<used>,<free>,<total entries>,<namespaces>`, readable from the server's
+  access log (the backend ignores it). 1.6.0 needs room next to the old
+  IotWebConf blob; a test device with leftovers of other firmware had only
+  ~100 usable entries left, which corrupted the blob when it was rewritten.
 
 ## [1.5.2] - 2026-12-05
 

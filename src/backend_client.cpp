@@ -11,6 +11,7 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <ArduinoJson.h>
+#include <nvs.h> // nvs_get_stats() for the NVS fill level in the meter call
 
 static TaskHandle_t h_meter_task = NULL;
 static TaskHandle_t h_log_task   = NULL;
@@ -333,6 +334,17 @@ void Webclient_send_meter_values_to_backend()
   header += "&transmittedValues=" + String(MeterValue_Num());
   header += "&IP=" + Webclient_deviceIP() + "&RSSI=" + Webclient_rssi();
   header += "&fw=" FIRMWARE_VERSION "&hw=" FIRMWARE_TARGET; // backend answers with fw_update if another version is assigned
+  // NVS fill level (1.5.3): used,free,total entries,namespaces — read from the
+  // server's access log (not stored by the backend). 1.6.0 adds its settings
+  // as separate NVS keys next to the old IotWebConf blob, and a rewrite of that
+  // 2.2 KB blob needs about 75 free entries; this shows per device whether
+  // there is enough room before 1.6.0 is rolled out.
+  {
+    nvs_stats_t st;
+    if (nvs_get_stats(NULL, &st) == ESP_OK)
+      header += "&nvs=" + String(st.used_entries) + "," + String(st.free_entries) + "," +
+                String(st.total_entries) + "," + String(st.namespace_count);
+  }
   header += " HTTP/1.1\r\n";
   header += "Host: " + backend_host + "\r\n";
   header += "X-Auth-Token: " + String(backend_token) + "\r\n";
