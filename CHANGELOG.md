@@ -4,7 +4,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.6.0] - unreleased (in development, not tested on devices yet)
+## [1.6.0] - unreleased (test build 1.6.0-t1 for the local long-term tests)
+
+### Added
+- **Long-term rollback.** For 7 days of uptime after a validated backend
+  update (counted in persisted 30-min ticks, boots count as a tick), the
+  device rolls back to the previous firmware if it has had no backend contact
+  for 12 h (log 6030). Catches failures the 15-min check cannot see, e.g. WiFi
+  that only breaks after the next router restart. No version block: the
+  backend offers the update again later. Disarmed after 7 days (6031), on a
+  local settings change or a local firmware upload (6032), or if the previous
+  partition cannot be selected (6033).
+- **Rescue copy in 1.6.0.** If the IotWebConf blob cannot be read on the first
+  boot, the connection settings come from the 1.5.4 rescue copy (2010) instead
+  of the defaults. The copy follows changes made under 1.6.0, so a rollback
+  to 1.5.4 with a damaged blob still gets current values. The config backup
+  header now covers every non-secret setting of the schema.
+- **Thermometer-only mode** (`thermo_only`, group sensors): for devices
+  without a meter, only a DS18B20 (tks). Each valid temperature reading
+  refreshes the current value and its timestamp, the store accepts 1.8.0 = 0,
+  a changed temperature counts as a change, the buffer always holds the
+  temperature, and the telegram watchdog (3005/3007) is off. Ported from the
+  `thermometer-only` branch, but as an explicit setting instead of being
+  derived from the temperature sensor (that would have stored 1.8.0 = 0
+  entries on meter devices with a sensor).
 
 ### Changed
 - IotWebConf replaced completely. Settings live in Preferences, one NVS key

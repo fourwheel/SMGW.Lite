@@ -1,6 +1,7 @@
 #include "legacy_import.h"
 #include "config_store.h"
 #include "log_buffer.h"
+#include "config_rescue.h"
 #include <Preferences.h>
 #include <nvs.h>
 
@@ -99,17 +100,19 @@ void Legacy_import()
   if (!blob || !Legacy_readBlob(blob))
   {
     free(blob);
-    // No blob (new device, or erased flash): the schema defaults and the
-    // zero-touch values apply. The marker (0) keeps this from being logged on
-    // every boot; should an older firmware create a blob later, its CRC
-    // differs and it is imported.
+    // No readable blob. If 1.5.4+ left a rescue copy, the blob exists but got
+    // damaged: take the connection settings from the copy (log 2010), the
+    // rest keeps its defaults. Otherwise it is a new device or erased flash:
+    // the schema defaults and zero-touch values apply (log 2002). The marker
+    // (0) keeps this from running on every boot; should an older firmware
+    // write a readable blob later, its CRC differs and it is imported.
     if (!marker && blob)
     {
+      if (!Rescue_import()) Log_Add(2002);
       Preferences p;
       p.begin("cfg", false);
       p.putUInt("imp_crc", 0);
       p.end();
-      Log_Add(2002);
     }
     return;
   }

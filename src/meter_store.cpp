@@ -30,7 +30,9 @@ bool MeterValue_unchangedSincePrev(const MeterValue &v)
   return PrevMeterValue.timestamp > 0
       && v.meter_value_180 == PrevMeterValue.meter_value_180
       && v.meter_value_280 == PrevMeterValue.meter_value_280
-      && v.solar           == PrevMeterValue.solar;
+      && v.solar           == PrevMeterValue.solar
+      // Thermometer-only: the temperature is the only value that changes.
+      && (!thermo_only_object.isChecked() || v.temperature == PrevMeterValue.temperature);
 }
 
 // ---------------------------------------------------------------------------
@@ -70,7 +72,8 @@ bool MeterValue_store(bool override)
   // the log ring and uploading the log with every backend call. A valid value
   // restarts the cycle.
   static unsigned long last_zero_log = 0;
-  if (snap.meter_value_180 <= 0)
+  // Thermometer-only devices have no meter: 1.8.0 stays 0 and is stored as is.
+  if (snap.meter_value_180 <= 0 && !thermo_only_object.isChecked())
   {
     if (last_zero_log == 0 || millis() - last_zero_log >= 1800000UL)
     {

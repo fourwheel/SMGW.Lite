@@ -37,6 +37,7 @@ CfgFlag config_temperature_object; // the three buffer field flags: changing one
 CfgFlag config_solar_object;       // re-initialises (clears) the meter buffer,
 CfgFlag config_280_object;         // see Param_configSaved()
 CfgFlag DebugSetOffline_object;
+CfgFlag thermo_only_object;
 CfgFlag DebugFromOtherClient_object;
 
 static const char *const GROUPS[] = {
@@ -75,6 +76,8 @@ static const CfgField FIELDS[] = {
   { "buf_temp",     "cfg",  B, 5, "Store Temperature in buffer",                  &config_temperature_object,        0,       0,   0,  "0",                      0 },
   { "buf_solar",    "cfg",  B, 5, "Store myStrom in buffer",                      &config_solar_object,              0,       0,   0,  "0",                      0 },
   { "buf_280",      "cfg",  B, 5, "Store Infeed (2.8.0) in buffer",               &config_280_object,                0,       0,   0,  "0",                      0 },
+  // No meter attached, only a DS18B20 (e.g. tks): stores without telegram, 1.8.0 stays 0.
+  { "thermo_only",  "cfg",  B, 5, "Thermometer only (no meter)",                  &thermo_only_object,               0,       0,   0,  "0",                      0 },
   { "dbg_offline",  "cfg",  B, 6, "Set Device offline (Pretend no Wifi)",         &DebugSetOffline_object,           0,       0,   0,  "0",                      0 },
   { "dbg_other",    "cfg",  B, 6, "Get Meter Value from other SMGWLite Client",   &DebugFromOtherClient_object,      0,       0,   0,  "0",                      0 },
   { "dbg_other_ip", "cfg",  S, 6, "IP to get Meter Values From",                  DebugMeterValueFromOtherClientIP,  STR_LEN, 0,   0,  "",                       0 },

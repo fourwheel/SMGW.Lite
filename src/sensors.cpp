@@ -4,6 +4,7 @@
 #include "meter_value.h"
 #include "log_buffer.h"
 #include "debug_log.h"
+#include "time_utils.h"
 #include <ArduinoJson.h>
 
 // Temperature vars
@@ -152,6 +153,20 @@ void handle_temperature()
       // -127 degC (-12700 in raw units) = sensor error / not connected -> no value
       current_temperature = raw_temp > -10000 ? (int)raw_temp : METER_VALUE_NONE;
       read_temperature = true;
+      // Thermometer-only: no telegram ever refreshes LastMeterValue, so each
+      // valid reading does (temperature + timestamp). A sensor error leaves the
+      // timestamp stale, and the store skips it as a frozen reading (1201).
+      if (thermo_only_object.isChecked() && current_temperature != METER_VALUE_NONE)
+      {
+        unsigned long epoch = Time_getEpochTime();
+        if (Time_isPlausible(epoch))
+        {
+          MeterValue v  = MeterValue_getLast();
+          v.temperature = current_temperature;
+          v.timestamp   = epoch;
+          MeterValue_setLast(v);
+        }
+      }
     }
   }
 }

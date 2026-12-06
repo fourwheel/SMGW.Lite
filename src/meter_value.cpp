@@ -174,7 +174,8 @@ int MeterValue_calc_max_slots_for_display()
 // ---------------------------------------------------------------------------
 void MeterValue_init_Buffer()
 {
-  config_temperature_enabled = config_temperature_object.isChecked();
+  // Thermometer-only: the temperature is the payload, always in the buffer.
+  config_temperature_enabled = config_temperature_object.isChecked() || thermo_only_object.isChecked();
   config_solar_enabled       = config_solar_object.isChecked();
   config_obis280_enabled     = config_280_object.isChecked();
 

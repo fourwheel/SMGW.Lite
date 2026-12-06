@@ -531,6 +531,7 @@ void telegramTask(void * pvParameters) {
 void handle_telegram_watchdog()
 {
   if (DebugFromOtherClient_object.isChecked()) return; // no serial telegram expected in remote mode
+  if (thermo_only_object.isChecked()) return;          // no meter attached
 
   bool alertDue = (last_silence_log == 0 || millis() - last_silence_log >= 1800000UL);
 

@@ -23,6 +23,24 @@ static const uint32_t FW_DOWNLOAD_MAX_MS       = 4UL * 60 * 1000;  // ~1.2 MB ne
 static const uint32_t FW_VALIDATE_RETRY_MS     = 60UL * 1000;      // between post-update validation attempts
 static const uint32_t FW_VALIDATE_DEADLINE_MS  = 15UL * 60 * 1000; // since boot; then roll back
 
+// Long-term watch (1.6.0). The validation above only proves that the first
+// connection after an update works. Faults that show later (reconnect after a
+// router restart, a leak that breaks TLS after days, a crash loop) would
+// strand a field device, so for the first 7 days of uptime after a pulled
+// update the device boots the previous firmware if it has not reached the
+// backend for 12 h. Counted in persisted 30-min ticks of uptime, because
+// without WiFi there is no NTP time; every boot without backend contact also
+// counts as a tick, so a crash loop is caught too. The version is not blocked
+// (no bad_ver): the previous firmware gets it offered again after its 15-min
+// rollback cooldown, so after e.g. a server outage devices update by
+// themselves; a really broken version cycles at most every ~12 h.
+// Saving settings locally disarms the watch: the previous firmware would boot
+// with the settings from before the update (e.g. an old WiFi).
+static const uint32_t FW_LT_TICK_MS     = 30UL * 60 * 1000;
+static const uint16_t FW_LT_FAIL_TICKS  = 24;   // 12 h without backend contact
+static const uint16_t FW_LT_WATCH_TICKS = 336;  // 7 days of uptime
+static void lt_boot(); // called from OtaPull_boot(), defined with the watch below
+
 // Keep a freshly pulled image in PENDING_VERIFY instead of letting the Arduino
 // core confirm it before setup() (initArduino()). The bootloader then boots
 // the previous image if the device restarts before OtaPull_validate() has
@@ -350,7 +368,7 @@ void OtaPull_boot()
     // Not a pulled update awaiting validation (normal boot, espota or /update
     // upload): confirm the running image, as the Arduino core did before.
     esp_ota_mark_app_valid_cancel_rollback();
-    if (!pending) return;
+    if (!pending) { lt_boot(); return; }
 
     // pending, but the running image is a confirmed one: the pulled update
     // restarted before it was validated and the bootloader booted this
@@ -392,6 +410,93 @@ static void fw_rollback()
 
 bool OtaPull_isValidating() { return validating; }
 
+// ---------------------------------------------------------------------------
+// Long-term watch, see FW_LT_* above. NVS "ota": lt_age / lt_fail (ticks).
+// ---------------------------------------------------------------------------
+static bool     lt_armed      = false;
+static uint16_t lt_age        = 0;
+static uint16_t lt_fail       = 0;
+static uint32_t lt_tick_start = 0;
+
+static void lt_save()
+{
+    Preferences prefs;
+    prefs.begin("ota", false);
+    prefs.putUShort("lt_age", lt_age);
+    prefs.putUShort("lt_fail", lt_fail);
+    prefs.end();
+}
+
+static void lt_disarm(int code)
+{
+    if (!lt_armed) return;
+    lt_armed = false;
+    Preferences prefs;
+    prefs.begin("ota", false);
+    prefs.remove("lt_age");
+    prefs.remove("lt_fail");
+    prefs.end();
+    Log_Add(code);
+}
+
+// Boot the other OTA partition, which still holds the firmware from before
+// the update (esp_ota_set_boot_partition() refuses an invalid image, e.g. one
+// a failed download overwrote - then the device stays where it is).
+static void lt_rollback()
+{
+    const esp_partition_t* prev = esp_ota_get_next_update_partition(NULL);
+    if (!prev || esp_ota_set_boot_partition(prev) != ESP_OK) {
+        lt_disarm(6033);
+        return;
+    }
+    Preferences prefs;
+    prefs.begin("ota", false);
+    prefs.remove("lt_age");
+    prefs.remove("lt_fail");
+    prefs.putBool("rollback", true); // the previous firmware waits 15 min before it re-pulls
+    prefs.end();
+    lt_armed = false;
+    Log_Add(6030);
+    DLOGLN("OTA: no backend contact for 12 h after the update - booting the previous firmware");
+    delay(200);
+    esp_restart();
+}
+
+static void lt_boot()
+{
+    Preferences prefs;
+    prefs.begin("ota", true);
+    lt_armed = prefs.isKey("lt_age");
+    lt_age   = prefs.getUShort("lt_age", 0);
+    lt_fail  = prefs.getUShort("lt_fail", 0);
+    prefs.end();
+    if (!lt_armed) return;
+    lt_tick_start = millis();
+    lt_fail++; // reset as soon as the backend is reached
+    lt_save();
+    if (lt_fail >= FW_LT_FAIL_TICKS) lt_rollback();
+}
+
+void OtaPull_longTermWatch()
+{
+    if (!lt_armed || validating) return;
+
+    // Any acknowledged backend contact since the current tick began clears
+    // the failure count at once (one NVS write, only when it was set).
+    bool reached = last_backend_success != 0 && last_backend_success - lt_tick_start < 0x80000000UL;
+    if (reached && lt_fail > 0) { lt_fail = 0; lt_save(); }
+
+    if (millis() - lt_tick_start < FW_LT_TICK_MS) return;
+    lt_tick_start = millis();
+    lt_age++;
+    if (!reached) lt_fail++;
+    if (lt_age >= FW_LT_WATCH_TICKS) { lt_disarm(6031); return; }
+    lt_save();
+    if (lt_fail >= FW_LT_FAIL_TICKS) lt_rollback();
+}
+
+void OtaPull_settingsChangedLocally() { lt_disarm(6032); }
+
 void OtaPull_validate()
 {
     if (!validating) return;
@@ -418,7 +523,11 @@ void OtaPull_validate()
                 prefs.remove("bad_ver");
                 bad_version = "";
             }
+            // Arm the long-term watch (see FW_LT_*).
+            prefs.putUShort("lt_age", 0);
+            prefs.putUShort("lt_fail", 0);
             prefs.end();
+            lt_armed = true; lt_age = 0; lt_fail = 0; lt_tick_start = millis();
             esp_ota_mark_app_valid_cancel_rollback();
             Log_Add(6010);
             DLOGLN("OTA: firmware validated");

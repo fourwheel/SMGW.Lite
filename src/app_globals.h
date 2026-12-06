@@ -50,6 +50,7 @@ extern CfgFlag config_temperature_object;
 extern CfgFlag config_solar_object;
 extern CfgFlag config_280_object;
 extern CfgFlag DebugSetOffline_object;
+extern CfgFlag thermo_only_object;
 extern CfgFlag DebugFromOtherClient_object;
 
 // Text and number settings (numbers as decimal text, range-checked by the store)

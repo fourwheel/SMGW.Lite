@@ -11,6 +11,7 @@
 #include "brute_patience.h"
 #include "version.h"
 #include "config_store.h"
+#include "config_rescue.h"
 #include "wifi_manager.h"
 #include "webserver_config.h"
 #include <WiFi.h>
@@ -353,6 +354,7 @@ function fwPollReboot(){
     HTTPUpload& upload = server.upload();
     if (upload.status == UPLOAD_FILE_START) {
       Serial.printf("Update Start: %s\n", upload.filename.c_str());
+      OtaPull_settingsChangedLocally(); // a hand-flashed image must not inherit the long-term watch
       if (!Update.begin(UPDATE_SIZE_UNKNOWN)) { Update.printError(Serial); Log_Add(6101); }
     } else if (upload.status == UPLOAD_FILE_WRITE) {
       if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) { Update.printError(Serial); Log_Add(6102); }
@@ -550,6 +552,9 @@ void Webserver_ConfirmWifiSetupSuccess()
   // Only now that the credentials are confirmed to work are they written
   // to flash — see the comment in Webserver_HandleWifiSetup().
   Cfg_setWifi(g_pendingWifiSsid, g_pendingWifiPassword);
+  Rescue_update();    // the copy must follow, see config_rescue.h
+  Rescue_backupDue();
+  OtaPull_settingsChangedLocally(); // the previous firmware would boot with the old WiFi
   g_pendingWifiPassword = "";
 
   Log_Add(7004);
