@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.3] - 2026-12-06
+
+Diagnostic release ahead of 1.6.0 (replacement of IotWebConf). Replaces an
+earlier, never released 1.5.3 test build (myStrom task) that ran on N41/TA7.
+
+### Added
+- The NVS fill level is logged once at boot and sent with the first log
+  upload: 21000 + used entries, 22000 + free entries, 23000 + total entries,
+  24000 + number of namespaces. 1.6.0 needs room next to the old IotWebConf
+  blob; a test device with leftovers of other firmware had only ~100 usable
+  entries left, which corrupted the blob when it was rewritten.
+
 ## [1.5.2] - 2026-12-05
 
 Fixes 5 bugs found in a code review of 1.5.1's myStrom/telegram changes: a

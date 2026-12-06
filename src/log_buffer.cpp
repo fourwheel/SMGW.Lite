@@ -242,6 +242,10 @@ String Log_StatusCodeToString(int statusCode)
   case 6103: return "Manual update: Update.end() failed";
   case 6104: return "Manual update: upload successful, rebooting";
   }
+  if (statusCode >= 21000 && statusCode < 22000) return "NVS: used entries: " + String(statusCode - 21000);
+  if (statusCode >= 22000 && statusCode < 23000) return "NVS: free entries: " + String(statusCode - 22000);
+  if (statusCode >= 23000 && statusCode < 24000) return "NVS: total entries: " + String(statusCode - 23000);
+  if (statusCode >= 24000 && statusCode < 25000) return "NVS: namespaces: " + String(statusCode - 24000);
   if (statusCode >= LOG_VALUE_COUNT_BASE) return "# values to transmit: " + String(statusCode - LOG_VALUE_COUNT_BASE);
   if (statusCode < 1000) return "# meter slots to transfer (up to 1.4.1)";
   return "Unknown status code";

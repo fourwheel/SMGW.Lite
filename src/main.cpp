@@ -33,7 +33,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <DallasTemperature.h>
 #include "Arduino.h"
 #include "soc/uart_reg.h"  // UART_INT_RAW_REG / UART_INT_CLR_REG for parity-error detection
-#include <Preferences.h>  // NVS persistence for serial config
+#include <Preferences.h>
+#include <nvs.h>       // nvs_get_stats() for the NVS fill level log  // NVS persistence for serial config
 #include "app_globals.h"
 #include "time_utils.h"
 #include "html_style.h"
@@ -264,6 +265,21 @@ void setup()
       prefs.begin("recovery", false);
       prefs.remove("cause");
       prefs.end();
+    }
+  }
+  // NVS fill level (1.5.3), reported with the first log upload. 1.6.0 adds its
+  // settings as separate NVS keys next to the old IotWebConf blob, and a
+  // rewrite of that 2.2 KB blob needs about 75 free entries. These codes show
+  // per device whether there is enough room before 1.6.0 is rolled out.
+  // Values are capped at 999 (the 20 KB partition has 630 entries).
+  {
+    nvs_stats_t st;
+    if (nvs_get_stats(NULL, &st) == ESP_OK)
+    {
+      Log_Add(21000 + (int)min(st.used_entries, (size_t)999));
+      Log_Add(22000 + (int)min(st.free_entries, (size_t)999));
+      Log_Add(23000 + (int)min(st.total_entries, (size_t)999));
+      Log_Add(24000 + (int)min(st.namespace_count, (size_t)999));
     }
   }
   // As early as possible: confirms the running image unless it is a pulled
