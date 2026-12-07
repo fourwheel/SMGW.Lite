@@ -1,5 +1,6 @@
 #include "log_buffer.h"
 #include "time_utils.h"
+#include "app_globals.h"
 #include <Arduino.h>
 #if defined(ESP32)
 #include <esp_system.h>
@@ -43,8 +44,23 @@ void LogBuffer_reset()
   log_sent    = 0;
 }
 
+// High-volume routine entries, logged only with the "log_verbose" setting
+// (1.6.0-t7). Together they made up most of all entries (2026-12: ~9000 a day
+// on three devices) and pushed a device's 200-entry ring through in ~1.5 h, so
+// after a long WiFi outage the events that matter (1009, 7010, ...) were gone.
+// Their content is in the meter data and in the access log (transmittedValues).
+static bool verboseOnly(int statusCode)
+{
+  return statusCode == 1010 || statusCode == 1011 || statusCode == 1017
+      || statusCode >= LOG_VALUE_COUNT_BASE;
+}
+
 bool Log_AddWithoutTransmit(int statusCode)
 {
+  // Before the duplicate check, so a hidden entry does not break up a run of
+  // suppressed duplicates (e.g. 1201 1011 1201 ...).
+  if (verboseOnly(statusCode) && !log_verbose_object.isChecked()) return false;
+
   // Suppress consecutive duplicates for known noisy status codes.
   // Check if this code is in the suppression list.
   bool suppressable = false;

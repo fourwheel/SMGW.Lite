@@ -11,6 +11,7 @@
 
 unsigned long last_wifi_check;
 unsigned long last_reconnect_attempt      = 0;
+static unsigned long wifi_up_since        = 0; // millis() of the last WiFi return (1008)
 
 // ---------------------------------------------------------------------------
 // handle_wifi_setup_lifecycle — owns both ends of an in-progress /wifiSetup
@@ -88,6 +89,7 @@ void handle_check_wifi_connection()
     else if (current_wifi_status == WL_CONNECTED && !wifi_connected)
     {
       Log_Add(1008);
+      wifi_up_since = millis();
       DLOGLN("Connection has returned: Resetting Backend Timer, starting OTA");
       ArduinoOTA.begin();
       wifi_connected         = true;
@@ -144,6 +146,10 @@ void handle_backend_recovery()
   unsigned long interval_min = (unsigned long)min(cached_backend_call_minute, 60);
   unsigned long limit_ms     = max(30UL, 2 * interval_min + 5) * 60UL * 1000UL;
   if (millis() - last_backend_success < limit_ms) return;
+  // Counted from the WiFi return as well: after a long outage the last
+  // success is hours old, and this reconnected (7000) right after WiFi came
+  // back, aborting the catch-up upload (t6 test).
+  if (millis() - wifi_up_since < limit_ms) return;
   if (last_reconnect != 0 && millis() - last_reconnect < limit_ms) return;
 
   last_reconnect = millis();

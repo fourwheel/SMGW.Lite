@@ -38,6 +38,7 @@ CfgFlag config_solar_object;       // re-initialises (clears) the meter buffer,
 CfgFlag config_280_object;         // see Param_configSaved()
 CfgFlag DebugSetOffline_object;
 CfgFlag thermo_only_object;
+CfgFlag log_verbose_object;
 CfgFlag DebugFromOtherClient_object;
 
 static const char *const GROUPS[] = {
@@ -80,6 +81,9 @@ static const CfgField FIELDS[] = {
   { "thermo_only",  "cfg",  B, 5, "Thermometer only (no meter)",                  &thermo_only_object,               0,       0,   0,  "0",                      0 },
   { "dbg_offline",  "cfg",  B, 6, "Set Device offline (Pretend no Wifi)",         &DebugSetOffline_object,           0,       0,   0,  "0",                      0 },
   { "dbg_other",    "cfg",  B, 6, "Get Meter Value from other SMGWLite Client",   &DebugFromOtherClient_object,      0,       0,   0,  "0",                      0 },
+  // Off: the high-volume routine entries 1010/1011/1017 and the value count
+  // (100000+n) are not logged, see log_buffer.cpp.
+  { "log_verbose",  "cfg",  B, 6, "Verbose log (TAF triggers, stores, value counts)", &log_verbose_object,      0,       0,   0,  "0",                      0 },
   { "dbg_other_ip", "cfg",  S, 6, "IP to get Meter Values From",                  DebugMeterValueFromOtherClientIP,  STR_LEN, 0,   0,  "",                       0 },
 };
 #undef B

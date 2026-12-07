@@ -4,7 +4,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.6.0] - unreleased (test build 1.6.0-t6 for the local long-term tests)
+## [1.6.0] - unreleased (test build 1.6.0-t7 for the local long-term tests)
+
+### Changed in 1.6.0-t7
+- The high-volume routine log entries 1010 (TAF7 trigger), 1011 (TAF14
+  trigger), 1017 (value stored) and the value count (100000+n) are only
+  logged with the new setting `log_verbose` (Debug, default off). They made
+  up most of all entries and flushed the 200-entry ring in ~1.5 h, so after
+  the 8 h WiFi tests tks and Z19 had lost the start of the outage (1009,
+  7010). A run of 1201 is now collapsed into one entry, as intended (it was
+  always broken up by 1011).
+
+### Fixed in 1.6.0-t7 (existing since before 1.6.0)
+- After a WiFi outage longer than 30 min the backend recovery (7000)
+  disconnected WiFi right after it came back, because it counted from the
+  last backend success hours ago; the first catch-up upload was aborted and
+  repeated 2 min later. It now also counts from the WiFi return.
 
 ### Changed in 1.6.0-t6
 - WiFi/AP log codes: 7010 AP opened, 7011 AP closed (online again), 7012
