@@ -21,10 +21,13 @@ static const unsigned long CONNECT_TIMEOUT_MS = 90000;
 //    replaced), or the device has no SSID: someone has to fix the settings, so
 //    the AP stays up until the device is online again (t4: the 30 s AP was
 //    hard to catch on site).
-// "Not found" is WL_NO_SSID_AVAIL (reason NO_AP_FOUND); a wrong password never
-// sets it (WL_DISCONNECTED / WL_CONNECT_FAILED / WL_CONNECTION_LOST). The
-// status is sampled during each attempt; only "not found and nothing else"
-// counts as not found, anything unclear keeps the AP up.
+// The disconnect reasons of each attempt are collected (event callback, see
+// onStaDisconnected): only "not found" (NO_AP_FOUND) and nothing else counts
+// as not found; a wrong password gives AUTH_FAIL / handshake timeouts, and
+// anything unclear keeps the AP up. Reasons are used instead of WiFi.status(),
+// because the status is not reset by WiFi.begin(): after the router went off
+// it still reads WL_CONNECTION_LOST (beacon timeout of the old connection)
+// until the next event, and t7 counted that as "network there" (7016).
 //
 // While the AP stays up the STA is retried in the background (AP+STA). The ESP32 has one
 // radio: during an attempt the AP follows the STA across channels and joined
@@ -59,18 +62,33 @@ static unsigned long stateSince        = 0;
 static unsigned long staAttemptAt      = 0;     // last background STA attempt (AP state)
 static bool          staAttempting     = false;
 static bool          staForced         = false; // started despite a client (STA_RETRY_MAX_MS)
-static bool          seenNoSsid        = false; // sampled during the current attempt
-static bool          seenOtherFail     = false;
+static volatile bool seenNoSsid        = false; // disconnect reasons of the current attempt
+static volatile bool seenOtherFail     = false; // (set from the WiFi event task)
 enum class ApMode : uint8_t { Unknown, Short, Stay };
 static ApMode        apMode            = ApMode::Unknown; // since the last time online
 static bool          apOpened          = false;           // 7010 logged since the last time online
 
 static void sampleReset() { seenNoSsid = false; seenOtherFail = false; }
-static void sampleStatus()
+static void onStaDisconnected(arduino_event_id_t, arduino_event_info_t info)
 {
-  wl_status_t s = WiFi.status();
-  if (s == WL_NO_SSID_AVAIL) seenNoSsid = true;
-  else if (s == WL_CONNECT_FAILED || s == WL_CONNECTION_LOST) seenOtherFail = true;
+  switch (info.wifi_sta_disconnected.reason)
+  {
+    case WIFI_REASON_NO_AP_FOUND:
+      seenNoSsid = true;
+      break;
+    // An existing connection ended (router switched off, our own
+    // WiFi.disconnect()): says nothing about why a new attempt fails. Such an
+    // event can arrive just after sampleReset(), so it must not count.
+    case WIFI_REASON_BEACON_TIMEOUT:
+    case WIFI_REASON_ASSOC_LEAVE:
+    case WIFI_REASON_AUTH_LEAVE:
+    case WIFI_REASON_ASSOC_EXPIRE:
+    case WIFI_REASON_AUTH_EXPIRE:
+      break;
+    default: // wrong password, handshake timeout, association refused, ...
+      seenOtherFail = true;
+      break;
+  }
 }
 // Called when an attempt has run its full time without success.
 static void decideApMode()
@@ -172,6 +190,7 @@ void WifiMgr_begin()
   // The credentials live in the "wifi" namespace; the WiFi driver must not
   // keep a second, diverging copy of its own in NVS.
   WiFi.persistent(false);
+  WiFi.onEvent(onStaDisconnected, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   state = WmState::Boot;
 }
 
@@ -227,7 +246,6 @@ void WifiMgr_loop()
       else
       {
         unsigned long since = millis() - staAttemptAt;
-        if (staAttempting) sampleStatus();
         if (staAttempting && since > STA_ATTEMPT_MS)
         {
           WiFi.disconnect(); // ends the attempt; the core does not retry this
@@ -257,7 +275,6 @@ void WifiMgr_loop()
       if (WiFi.status() == WL_CONNECTED) changeState(WmState::OnLine);
       else
       {
-        sampleStatus();
         if (millis() - stateSince > CONNECT_TIMEOUT_MS)
         {
           decideApMode();

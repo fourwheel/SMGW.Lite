@@ -4,7 +4,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.6.0] - unreleased (test build 1.6.0-t7 for the local long-term tests)
+## [1.6.0] - unreleased (test build 1.6.0-t8 for the local long-term tests)
+
+### Fixed in 1.6.0-t8
+- Router switched off: t7 first chose the AP that stays up (7016) and only
+  switched to the short AP (7015) about 2 min later (seen on Z19 and tks).
+  The decision read WiFi.status(), which WiFi.begin() does not reset: it
+  still showed WL_CONNECTION_LOST from the beacon timeout of the old
+  connection. It now uses the disconnect reasons of each attempt (event
+  callback); reasons that only mean "an existing connection ended" (beacon
+  timeout, leave, expire) do not count.
 
 ### Changed in 1.6.0-t7
 - The high-volume routine log entries 1010 (TAF7 trigger), 1011 (TAF14
