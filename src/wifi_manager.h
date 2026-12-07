@@ -24,6 +24,10 @@ bool WifiMgr_isOnline();
 // /wifiSetup keeps the AP up (forced) while it tries new credentials; false
 // lets the machine leave the AP again (unless it must stay there).
 void WifiMgr_forceAp(bool force);
+// Ends a forced AP and connects with the saved credentials right away
+// (instead of the next background attempt) - after a failed /wifiSetup that
+// came from the home network, so the browser there gets its answer soon.
+void WifiMgr_reconnectNow();
 void WifiMgr_setBlinkEnabled(bool enabled);
 
 void WifiMgr_handleNotFound();

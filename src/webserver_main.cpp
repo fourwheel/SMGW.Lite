@@ -501,7 +501,12 @@ function poll() {
         showError();
       }
     })
-    .catch(function(){ clearTimeout(to); if (++attempts < max) setTimeout(poll, 2000); });
+    .catch(function(){
+      clearTimeout(to);
+      if (++attempts < max) setTimeout(poll, 2000);
+      // The last polls got no answer at all: never leave the spinner running.
+      else showError('Keine Antwort vom Gerät – Seite neu laden oder die Geräte-Adresse öffnen.');
+    });
 }
 setTimeout(poll, 2000);
 </script>

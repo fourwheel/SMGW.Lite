@@ -71,6 +71,12 @@ void handle_wifi_setup_lifecycle()
   Log_Add(7002);
   DLOGLN("WiFi-Setup: connection attempt failed, freeing radio for AP.");
   Webserver_ClearPendingWifiCredentials();
+  // No client in the AP: the setup came from the home network (device page
+  // via its LAN address). Go back to the saved credentials at once - else the
+  // forced AP holds until the next 60 s supervisor tick plus a background
+  // attempt, and the browser waited well over a minute for the error (t9
+  // test). With a client in the AP it stays forced, so the user can retry.
+  if (WiFi.softAPgetStationNum() == 0) WifiMgr_reconnectNow();
 }
 
 void handle_check_wifi_connection()

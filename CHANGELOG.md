@@ -4,7 +4,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.6.0] - unreleased (test build 1.6.0-t9 for the local long-term tests)
+## [1.6.0] - unreleased (test build 1.6.0-t10 for the local long-term tests)
+
+### Changed in 1.6.0-t10
+- A failed WiFi setup from the home network (no client in the AP) goes back
+  to the saved credentials at once instead of holding the forced AP until
+  the next supervisor tick; the error now shows after ~25 s instead of more
+  than a minute. With a client in the AP the AP stays, as before.
+
+### Fixed in 1.6.0-t10
+- WiFi setup page: when the last status polls got no answer at all, the
+  spinner kept running for good; it now shows an error.
 
 ### Fixed in 1.6.0-t9
 - WiFi setup (/wifiSetup) on a device that was online saved a WRONG password

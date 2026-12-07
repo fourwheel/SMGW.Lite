@@ -309,6 +309,15 @@ void WifiMgr_forceAp(bool force)
   if (force && state != WmState::Ap) changeState(WmState::Ap);
 }
 
+void WifiMgr_reconnectNow()
+{
+  forceAp = false;
+  // Not while the AP must stay for other reasons (no SSID, config pin / no AP
+  // password). Connecting falls back to the AP after CONNECT_TIMEOUT_MS as
+  // usual if the saved credentials do not work either.
+  if (state == WmState::Ap && !mustStayInAp()) changeState(WmState::Connecting);
+}
+
 void WifiMgr_setBlinkEnabled(bool enabled) { blinkEnabled = enabled; }
 
 void WifiMgr_handleNotFound()
