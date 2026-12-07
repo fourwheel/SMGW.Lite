@@ -286,6 +286,12 @@ void WifiMgr_loop()
 
     case WmState::OnLine:
       server.handleClient();
+      // A handler may have left this state: /wifiSetup switches to the forced
+      // AP and starts its own attempt. Falling through to the check below then
+      // saw the STA down and went to Connecting with the OLD credentials - the
+      // device reconnected with them, and /wifiStatus took that for success
+      // when the SSID was the same, saving a wrong new password (t8 test).
+      if (state != WmState::OnLine) break;
       if (WiFi.status() != WL_CONNECTED) changeState(WmState::Connecting);
       break;
   }

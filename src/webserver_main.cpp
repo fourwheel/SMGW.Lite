@@ -571,6 +571,18 @@ void Webserver_ClearPendingWifiCredentials()
 }
 
 // ---------------------------------------------------------------------------
+// Webserver_WifiSetupIsLive — true if the STA runs with the pending /wifiSetup
+// credentials. WiFi.SSID()/psk() return the driver's configured values: if
+// anything reconnected with the saved credentials in the meantime, the SSID
+// alone matches whenever the user only changed the password - the password
+// must match as well (1.6.0-t8 saved a wrong password that way).
+// ---------------------------------------------------------------------------
+static bool Webserver_WifiSetupIsLive()
+{
+  return WiFi.SSID() == g_pendingWifiSsid && WiFi.psk() == g_pendingWifiPassword;
+}
+
+// ---------------------------------------------------------------------------
 // Webserver_HandleWifiStatus — GET /wifiStatus: JSON with connected + IP
 // ---------------------------------------------------------------------------
 void Webserver_HandleWifiStatus()
@@ -597,7 +609,7 @@ void Webserver_HandleWifiStatus()
     // WL_CONNECTED for that instead. Mistaking that for success would both
     // show the wrong network as "connected" and overwrite the old, working
     // config with the new, never-actually-verified one.
-    if (g_wifiSetupPending && WiFi.SSID() != g_pendingWifiSsid)
+    if (g_wifiSetupPending && !Webserver_WifiSetupIsLive())
     {
       g_wifiSetupPending = false;
       g_wifiSetupFailed  = true;
@@ -647,7 +659,7 @@ void Webserver_CheckWifiSetupFallback()
   if (!g_wifiSetupPending || WiFi.status() != WL_CONNECTED) return;
   if (millis() - g_wifiSetupStartedAt < 60000) return; // give /wifiStatus a fair chance first
 
-  if (WiFi.SSID() == g_pendingWifiSsid)
+  if (Webserver_WifiSetupIsLive())
   {
     DLOGLN("WiFi-Setup: connected but client never confirmed - saving credentials now.");
     Webserver_ConfirmWifiSetupSuccess();

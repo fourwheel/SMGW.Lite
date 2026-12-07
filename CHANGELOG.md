@@ -4,7 +4,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.6.0] - unreleased (test build 1.6.0-t8 for the local long-term tests)
+## [1.6.0] - unreleased (test build 1.6.0-t9 for the local long-term tests)
+
+### Fixed in 1.6.0-t9
+- WiFi setup (/wifiSetup) on a device that was online saved a WRONG password
+  when the SSID stayed the same (seen on tes and Z19): the WiFi manager went
+  on with its online check after the page handler had switched to the AP,
+  found the STA down and reconnected with the old credentials; /wifiStatus
+  saw "connected, same SSID" and stored the new, never tested password. On
+  the next restart the device could not join its WiFi any more. The online
+  check now stops when a handler changed the state, and success also needs
+  the password the driver runs with to be the new one.
 
 ### Fixed in 1.6.0-t8
 - Router switched off: t7 first chose the AP that stays up (7016) and only
