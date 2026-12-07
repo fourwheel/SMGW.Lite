@@ -140,6 +140,8 @@ SELECT
   WHEN status_code = 7012 THEN 'WiFi: client joined the AP'
   WHEN status_code = 7013 THEN 'WiFi: last client left the AP'
   WHEN status_code = 7014 THEN 'WiFi: STA attempt despite AP client (3 min limit)'
+  WHEN status_code = 7015 THEN 'WiFi: network not found, AP only briefly'
+  WHEN status_code = 7016 THEN 'WiFi: network there but connection fails, AP stays up'
 
   WHEN status_code = 8000 THEN 'SPIFFS not mounted'
   WHEN status_code = 8001 THEN 'No custom cert, using bundled ISRG Root X1'

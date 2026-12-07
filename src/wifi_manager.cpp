@@ -11,9 +11,22 @@
 // opens the AP, short enough that a device with a broken connection soon
 // offers it.
 static const unsigned long CONNECT_TIMEOUT_MS = 90000;
-// Since 1.6.0-t4 the AP then stays up until the device is online again
-// (IotWebConf: 30 s AP, then 90 s STA only - the AP was hard to catch on site).
-// Meanwhile the STA is retried in the background (AP+STA). The ESP32 has one
+// What follows depends on why the connection failed (1.6.0-t7):
+//  - The network is not found (router off, out of range): nobody needs the AP.
+//    It is shown briefly as with IotWebConf (30 s, then 90 s STA only), because
+//    phones that know the AP join it by themselves when it is up all the time
+//    (t6 test: every night the WiFi is off) - and a renamed SSID must still be
+//    fixable on site.
+//  - The network is there, but the connection fails (wrong password, router
+//    replaced), or the device has no SSID: someone has to fix the settings, so
+//    the AP stays up until the device is online again (t4: the 30 s AP was
+//    hard to catch on site).
+// "Not found" is WL_NO_SSID_AVAIL (reason NO_AP_FOUND); a wrong password never
+// sets it (WL_DISCONNECTED / WL_CONNECT_FAILED / WL_CONNECTION_LOST). The
+// status is sampled during each attempt; only "not found and nothing else"
+// counts as not found, anything unclear keeps the AP up.
+//
+// While the AP stays up the STA is retried in the background (AP+STA). The ESP32 has one
 // radio: during an attempt the AP follows the STA across channels and joined
 // clients drop out. So an attempt runs at most STA_ATTEMPT_MS and is then
 // stopped with WiFi.disconnect() - otherwise the core's auto-reconnect keeps
@@ -22,8 +35,11 @@ static const unsigned long CONNECT_TIMEOUT_MS = 90000;
 // join it by themselves whenever it appears (t4 test: Z19 stayed offline
 // ~9 min after the router was back), so the pause must stay short.
 // Log codes (state changes only, so a long outage does not fill the log):
-// 7010 AP opened, 7011 AP closed (online), 7012 first client joined,
-// 7013 last client left, 7014 STA attempt despite a joined client.
+// 7010 AP opened (once per outage), 7011 online again after the AP,
+// 7012 first client joined, 7013 last client left, 7014 STA attempt despite a
+// joined client, 7015 network not found -> short AP, 7016 network there but
+// connection fails -> AP stays up (7015/7016 when the mode changes).
+static const unsigned long AP_SHORT_MS      = 30000;
 static const unsigned long STA_RETRY_MS     = 60000;
 static const unsigned long STA_ATTEMPT_MS   = 20000;
 static const unsigned long STA_RETRY_MAX_MS = 180000;
@@ -43,9 +59,30 @@ static unsigned long stateSince        = 0;
 static unsigned long staAttemptAt      = 0;     // last background STA attempt (AP state)
 static bool          staAttempting     = false;
 static bool          staForced         = false; // started despite a client (STA_RETRY_MAX_MS)
+static bool          seenNoSsid        = false; // sampled during the current attempt
+static bool          seenOtherFail     = false;
+enum class ApMode : uint8_t { Unknown, Short, Stay };
+static ApMode        apMode            = ApMode::Unknown; // since the last time online
+static bool          apOpened          = false;           // 7010 logged since the last time online
+
+static void sampleReset() { seenNoSsid = false; seenOtherFail = false; }
+static void sampleStatus()
+{
+  wl_status_t s = WiFi.status();
+  if (s == WL_NO_SSID_AVAIL) seenNoSsid = true;
+  else if (s == WL_CONNECT_FAILED || s == WL_CONNECTION_LOST) seenOtherFail = true;
+}
+// Called when an attempt has run its full time without success.
+static void decideApMode()
+{
+  ApMode m = (seenNoSsid && !seenOtherFail) ? ApMode::Short : ApMode::Stay;
+  if (m != apMode) Log_Add(m == ApMode::Short ? 7015 : 7016);
+  apMode = m;
+}
 
 static bool mustUseDefaultPw() { return forceDefaultPw || cfg_ap_pass[0] == '\0'; }
 static bool mustStayInAp()     { return mustUseDefaultPw() || cfg_ssid[0] == '\0' || forceAp; }
+static bool apStaysUp()        { return mustStayInAp() || apMode != ApMode::Short; }
 
 static void setBlink(unsigned long repeatMs, unsigned dutyPercent)
 {
@@ -85,7 +122,7 @@ static void changeState(WmState next)
       apClients     = ApClients::None;
       staAttemptAt  = millis(); // the connect timeout just failed: wait a full interval
       staAttempting = false;
-      Log_Add(7010);
+      if (!apOpened) { apOpened = true; Log_Add(7010); }
       DLOGLN("WiFi: AP mode");
       break;
 
@@ -101,6 +138,7 @@ static void changeState(WmState next)
       WiFi.setHostname(thingName);
       WiFi.mode(WIFI_STA);
       WiFi.begin(cfg_ssid, cfg_pass);
+      sampleReset();
       DLOGLN("WiFi: connecting");
       break;
 
@@ -109,8 +147,10 @@ static void changeState(WmState next)
       {
         // A background attempt (or /wifiSetup) connected: drop the AP, keep the STA.
         WiFi.softAPdisconnect(true);
-        Log_Add(7011);
       }
+      if (apOpened) Log_Add(7011);
+      apOpened = false;
+      apMode   = ApMode::Unknown;
       MDNS.begin(thingName);
       MDNS.addService("http", "tcp", 80);
       setBlink(8000, 2);
@@ -166,20 +206,43 @@ void WifiMgr_loop()
         return;
       }
 
-      // Background STA attempts (see STA_RETRY_MS). Not while the AP must stay
-      // (no SSID, config pin / no AP password, /wifiSetup in progress).
-      if (mustStayInAp()) staAttempting = false;
+      // Short AP (network not found): back to a 90 s STA-only attempt after
+      // 30 s without a client, or as soon as the last client left - the
+      // IotWebConf cycle. Unlike IotWebConf not later than STA_RETRY_MAX_MS
+      // with a client either: a phone that joined by itself may stay for good.
+      if (!apStaysUp())
+      {
+        if (staAttempting) { WiFi.disconnect(); staAttempting = false; }
+        unsigned long open = millis() - stateSince;
+        if (apClients == ApClients::Left || open > STA_RETRY_MAX_MS ||
+            (open > AP_SHORT_MS && apClients != ApClients::Has))
+        {
+          changeState(WmState::Connecting);
+          return;
+        }
+      }
+      // AP stays up: background STA attempts (see STA_RETRY_MS). Not while it
+      // must stay (no SSID, config pin / no AP password, /wifiSetup running).
+      else if (mustStayInAp()) staAttempting = false;
       else
       {
         unsigned long since = millis() - staAttemptAt;
-        if (staAttempting && (since > STA_ATTEMPT_MS || (stations > 0 && !staForced)))
+        if (staAttempting) sampleStatus();
+        if (staAttempting && since > STA_ATTEMPT_MS)
         {
           WiFi.disconnect(); // ends the attempt; the core does not retry this
+          staAttempting = false;
+          decideApMode();    // e.g. the router was switched off meanwhile -> short AP
+        }
+        else if (staAttempting && stations > 0 && !staForced)
+        {
+          WiFi.disconnect(); // a client joined: leave the radio to the AP
           staAttempting = false;
         }
         else if (!staAttempting && ((stations == 0 && since > STA_RETRY_MS) || since > STA_RETRY_MAX_MS))
         {
           WiFi.begin(cfg_ssid, cfg_pass);
+          sampleReset();
           staForced     = stations > 0;
           if (staForced) Log_Add(7014);
           staAttempting = true;
@@ -192,10 +255,15 @@ void WifiMgr_loop()
 
     case WmState::Connecting:
       if (WiFi.status() == WL_CONNECTED) changeState(WmState::OnLine);
-      else if (millis() - stateSince > CONNECT_TIMEOUT_MS)
+      else
       {
-        WiFi.disconnect(true);
-        changeState(WmState::Ap);
+        sampleStatus();
+        if (millis() - stateSince > CONNECT_TIMEOUT_MS)
+        {
+          decideApMode();
+          WiFi.disconnect(true);
+          changeState(WmState::Ap);
+        }
       }
       break;
 

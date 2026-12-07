@@ -5,9 +5,12 @@
 //    pin is not pulled low, otherwise open the AP right away
 //  - STA connect timeout 90 s -> AP (SSID = thingName, password = AP password)
 //    (no captive portal since 1.6.0-t4; open http://192.168.4.1/)
-//  - AP (AP+STA, since 1.6.0-t4): stays up until the device is online again;
-//    the STA is retried in the background every 60 s for at most 20 s, paused
-//    while a client is joined (at most 3 min); logs 7010-7014
+//  - network not found (router off): AP for 30 s, then 90 s STA only, as with
+//    IotWebConf (phones that know the AP would join a permanent one)
+//  - network there but connection fails, or no SSID: AP (AP+STA) stays up
+//    until the device is online; the STA is retried in the background every
+//    60 s for at most 20 s, paused while a client is joined (at most 3 min)
+//  - logs 7010-7016
 //  - online: WiFi lost -> connecting again
 //  - config pin low at boot, or no AP password: AP with the default password
 //    "password" until the first client has left again

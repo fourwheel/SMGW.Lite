@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   7010). A run of 1201 is now collapsed into one entry, as intended (it was
   always broken up by 1011).
 
+- The AP no longer stays up during a router outage. With t4-t6 phones that
+  know the AP joined it by themselves every time the router was off (seen
+  with two devices during the nightly WiFi-off test). Now the reason decides:
+  network not found (router off) -> AP only 30 s per ~2 min as with
+  IotWebConf (7015); network there but the connection fails (wrong password,
+  new router) or no SSID -> AP stays up with background STA attempts (7016).
+  7010 is logged once per outage, 7011 when online again after it.
+
 ### Fixed in 1.6.0-t7 (existing since before 1.6.0)
 - After a WiFi outage longer than 30 min the backend recovery (7000)
   disconnected WiFi right after it came back, because it counted from the
