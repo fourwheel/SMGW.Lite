@@ -4,7 +4,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.6.0] - unreleased (test build 1.6.0-t11 for the local long-term tests)
+## [1.6.0] - unreleased (test build 1.6.0-t12 for the local long-term tests)
+
+### Fixed in 1.6.0-t12 (existing since before 1.6.0)
+- False "no serial data for 5 min" (3007) on dual-core devices while
+  telegrams kept coming (Z19, ~1-2x per night): the watchdog read millis()
+  before the last-byte timestamp written by telegramTask on the other core;
+  a byte in between made the difference wrap. The timestamps are now read
+  first.
 
 ### Fixed in 1.6.0-t11
 - The config page reported "saved" even when the NVS rejected a write (seen

@@ -533,26 +533,35 @@ void handle_telegram_watchdog()
   if (DebugFromOtherClient_object.isChecked()) return; // no serial telegram expected in remote mode
   if (thermo_only_object.isChecked()) return;          // no meter attached
 
-  bool alertDue = (last_silence_log == 0 || millis() - last_silence_log >= 1800000UL);
+  // Both timestamps are written by telegramTask - on the dual-core ESP32 on
+  // the other core. Read them before millis(): read the other way round, a
+  // byte arriving in between makes the timestamp newer than "now", the
+  // unsigned difference wraps to ~49 days and 3007 is logged although
+  // telegrams keep coming (seen on Z19, ~1-2x per night).
+  unsigned long lastByte   = lastByteTime;
+  unsigned long lastParsed = last_telegram_parsed;
+  unsigned long now        = millis();
 
-  if (millis() - lastByteTime >= 300000UL)
+  bool alertDue = (last_silence_log == 0 || now - last_silence_log >= 1800000UL);
+
+  if (now - lastByte >= 300000UL)
   {
     // No bytes at all on the serial interface — optical reader likely disconnected.
     if (alertDue)
     {
       Log_Add(3007);
-      last_silence_log = millis();
+      last_silence_log = now;
     }
     return; // 3005 (parse failure) would be redundant — suppress it
   }
 
-  if (millis() - last_telegram_parsed >= 300000UL)
+  if (now - lastParsed >= 300000UL)
   {
     // Bytes arriving but no valid telegram parsed for 5 min (baud/parity mismatch?).
     if (alertDue)
     {
       Log_Add(3005);
-      last_silence_log = millis();
+      last_silence_log = now;
     }
   }
 }
