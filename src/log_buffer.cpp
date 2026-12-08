@@ -266,6 +266,7 @@ String Log_StatusCodeToString(int statusCode)
   case 6026: return "OTA pull: download took longer than 4 min — aborted";
   case 6027: return "OTA pull: validation attempt failed — retrying (up to 15 min after boot)";
   case 6028: return "OTA pull: update restarted before validation — bootloader rolled back";
+  case 6034: return "OTA pull: update flags not stored (NVS full?) - not started, staying on this firmware";
   case 6029: return "OTA pull: skipped — post-update validation in progress";
   case 6101: return "Manual update: Update.begin() failed";
   case 6102: return "Manual update: write error during upload";

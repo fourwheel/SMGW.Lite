@@ -4,7 +4,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.6.0] - unreleased (test build 1.6.0-t12 for the local long-term tests)
+## [1.6.0] - unreleased (test build 1.6.0-t13 for the local long-term tests)
+
+### Fixed in 1.6.0-t13 (existing since before 1.6.0)
+- A pulled update on a full NVS lost its automatic rollback: the flags
+  written before the restart ("pending", bad_ver) failed silently, so the
+  new image confirmed itself on its first boot without the 15 min backend
+  check (seen on ts2, 1.5.4 -> 1.6.0-t12, NVS filled like tes). The flags are
+  now read back; if they did not stick, the boot partition is switched back,
+  the device stays on its firmware, logs 6034 and retries after the backoff.
+  Only protects updates started by 1.6.0 or later - 1.5.4 cannot be changed.
 
 ### Fixed in 1.6.0-t12 (existing since before 1.6.0)
 - False "no serial data for 5 min" (3007) on dual-core devices while

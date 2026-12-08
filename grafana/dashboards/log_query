@@ -117,6 +117,7 @@ SELECT
   WHEN status_code = 6026 THEN 'OTA: download took longer than 4 min — aborted'
   WHEN status_code = 6027 THEN 'OTA: validation attempt failed — retrying'
   WHEN status_code = 6028 THEN 'OTA: restarted before validation — bootloader rolled back'
+  WHEN status_code = 6034 THEN 'OTA: update flags not stored (NVS full?) - not started'
   WHEN status_code = 6029 THEN 'OTA: skipped — validation in progress'
 
   WHEN status_code = 6101 THEN 'Manual update: Update.begin() failed'

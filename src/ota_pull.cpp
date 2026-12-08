@@ -505,7 +505,27 @@ void OtaPull_check(bool manual)
     prefs.begin("ota", false);
     prefs.putBool("pending", true);
     prefs.putString("bad_ver", version);
+    // Read back: on a full NVS the writes fail silently. The new image would
+    // then find no "pending" on its first boot, confirm itself at once and
+    // lose the automatic rollback (seen on ts2: 1.5.4 -> 1.6.0-t12 with a
+    // full NVS). Without the flags no update is started: stay on this
+    // firmware and retry after the backoff.
+    bool flagged = prefs.getBool("pending", false) && prefs.getString("bad_ver", "") == version;
+    if (!flagged) {
+        prefs.remove("pending");                                  // never half set
+        if (prefs.getString("bad_ver", "") == version) prefs.remove("bad_ver");
+    }
     prefs.end();
+    if (!flagged) {
+        esp_ota_set_boot_partition(esp_ota_get_running_partition()); // undo Update.end()'s switch
+        bad_version_loaded = false;
+        failed_version = version;
+        failed_at      = millis();
+        ota_active     = false;
+        Log_Add(6034);
+        DLOGLN("OTA: update flags could not be stored (NVS full?) - update not started");
+        return;
+    }
     bad_version = version;
 
     Webclient_send_log_to_backend();
