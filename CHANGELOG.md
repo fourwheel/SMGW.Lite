@@ -4,7 +4,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.6.0] - unreleased (test build 1.6.0-t10 for the local long-term tests)
+## [1.6.0] - unreleased (test build 1.6.0-t11 for the local long-term tests)
+
+### Fixed in 1.6.0-t11
+- The config page reported "saved" even when the NVS rejected a write (seen
+  once on tes, nearly full NVS, during the power-cut test): the old value
+  silently stayed. It now shows an error and logs 2015. The WiFi setup
+  checks its write too (2015 if the new credentials did not reach flash).
 
 ### Changed in 1.6.0-t10
 - A failed WiFi setup from the home network (no client in the AP) goes back

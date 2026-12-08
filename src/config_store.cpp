@@ -1,5 +1,6 @@
 #include "config_store.h"
 #include "legacy_import.h"
+#include "log_buffer.h"
 #include "wifi_credentials.h"
 #include <Preferences.h>
 
@@ -203,10 +204,14 @@ bool Cfg_put(const CfgField &f, const String &text)
 void Cfg_setWifi(const String &ssid, const String &pass)
 {
   Preferences p;
-  p.begin("wifi", false);
-  p.putString("ssid", ssid);
-  p.putString("pass", pass);
+  bool ok = p.begin("wifi", false);
+  // putString returns 0 for "" (open network), so check by reading back.
+  if (ok) { p.putString("ssid", ssid); p.putString("pass", pass); }
+  ok = ok && p.getString("ssid", "") == ssid && p.getString("pass", "") == pass;
   p.end();
+  // Still used until the next restart (the connection works); the log shows
+  // that the device would come up with the old credentials after it.
+  if (!ok) Log_Add(2015);
   strlcpy(cfg_ssid, ssid.c_str(), sizeof(cfg_ssid));
   strlcpy(cfg_pass, pass.c_str(), sizeof(cfg_pass));
 }

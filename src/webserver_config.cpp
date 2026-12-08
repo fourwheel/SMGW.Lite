@@ -1,4 +1,5 @@
 #include "webserver_config.h"
+#include "log_buffer.h"
 #include "config_store.h"
 #include "wifi_manager.h"
 #include "app_globals.h"
@@ -153,17 +154,25 @@ void Webserver_HandleConfig()
 
   // Only changed values are written, so a setting never touched keeps
   // following its default.
-  int written = 0;
+  int written = 0, failed = 0;
   for (size_t i = 0; i < n; i++)
   {
     const CfgField &f = fields[i];
     String v = formValue(f);
     if ((f.flags & CFG_SECRET) && v.isEmpty()) continue;
     if (v == Cfg_text(f)) continue;
-    Cfg_put(f, v);
-    written++;
+    if (Cfg_put(f, v)) written++;
+    else               failed++;
   }
-  Cfg_load();
+  Cfg_load(); // the page then shows what is really stored
   if (written > 0) Param_configSaved();
+  // A rejected NVS write (e.g. no room on a nearly full NVS) used to be
+  // reported as saved; the old value then silently stayed (t10 test on tes).
+  if (failed > 0)
+  {
+    Log_Add(2015);
+    sendPage(false, nullptr, "<div class='err'>Nicht (vollst&auml;ndig) gespeichert &ndash; Speicherfehler. Bitte erneut speichern.</div>");
+    return;
+  }
   sendPage(false, nullptr, "<div class='ok'>&#9989; Konfiguration gespeichert &ndash; <a href='/'>Zur Startseite</a></div>");
 }

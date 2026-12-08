@@ -13,6 +13,7 @@ SELECT
   WHEN status_code = 2011 THEN 'Config: rescue copy write failed'
   WHEN status_code = 2012 THEN 'Config: rescue copy written'
   WHEN status_code = 2013 THEN 'Config: rescue copy not written (NVS too full)'
+  WHEN status_code = 2015 THEN 'Config: saving a setting failed (NVS write rejected), old value kept'
   WHEN status_code = 2014 THEN 'Config: implausible WiFi/backend setting in blob, taken from rescue copy'
   WHEN status_code = 2003 THEN 'Config: garbage text value in IotWebConf blob skipped'
   WHEN status_code = 1004 THEN 'Feature config applied - buffer reinitialised'

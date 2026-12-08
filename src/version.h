@@ -3,7 +3,7 @@
 
 // "-t<n>": test builds for the local long-term tests (0.3/tes, Z19, tks),
 // delivered through the backend; the release will be plain "1.6.0".
-#define FIRMWARE_VERSION "1.6.0-t10"
+#define FIRMWARE_VERSION "1.6.0-t11"
 // Format of the settings store (config_store.cpp), reported to the backend as
 // "cfg" (clients.cfg_version). "s1" = one NVS key per setting (1.6.0); before,
 // this was IotWebConf's blob version "2906". Adding or removing settings does
