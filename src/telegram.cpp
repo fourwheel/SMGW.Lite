@@ -26,11 +26,96 @@ bool startup_print_done              = false; // one-time diagnostic after first
 unsigned long last_telegram_parsed      = 0; // millis() of last successfully parsed telegram; initialised in setup()
 unsigned long last_silence_log            = 0; // millis() 3005/3007 were last logged, see handle_telegram_watchdog()
 
+// Reads the SML type-length field at buffer[pos]. Sets *type (0x0 octet string,
+// 0x4 boolean, 0x5 integer, 0x6 unsigned, 0x7 list), *len (for a list the number
+// of elements, otherwise the total size including the TL bytes) and *tlBytes.
+// Returns false if the field runs past end.
+static bool smlReadTL(const uint8_t* buffer, int pos, int end,
+                      uint8_t* type, int* len, int* tlBytes) {
+  if (pos >= end) return false;
+  uint8_t tl = buffer[pos];
+  *type = (tl >> 4) & 0x07;
+  *len = tl & 0x0F;
+  *tlBytes = 1;
+  while (buffer[pos + *tlBytes - 1] & 0x80) { // more TL bytes follow
+    if (pos + *tlBytes >= end || *tlBytes >= 4) return false;
+    *len = (*len << 4) | (buffer[pos + *tlBytes] & 0x0F);
+    (*tlBytes)++;
+  }
+  return true;
+}
+
+// Returns the position right after the SML element at pos, or -1 if it is
+// malformed or runs past end. Lists are skipped element by element.
+static int smlSkip(const uint8_t* buffer, int pos, int end, int depth = 0) {
+  uint8_t type; int len, tlBytes;
+  if (depth > 8 || !smlReadTL(buffer, pos, end, &type, &len, &tlBytes)) return -1;
+  if (type == 0x07) {
+    pos += tlBytes;
+    for (int n = 0; n < len; n++) {
+      pos = smlSkip(buffer, pos, end, depth + 1);
+      if (pos < 0) return -1;
+    }
+    return pos;
+  }
+  if (len < tlBytes || pos + len > end) return -1; // 0x00 end-of-message etc.
+  return pos + len;
+}
+
+// Structured read of the SML list entry whose objName (07 + 6 bytes) starts at
+// nameTL: objName, status, valTime, unit, scaler, value. Status and valTime are
+// skipped by their encoded length, so their content cannot be mistaken for the
+// scaler. Before, the parser took the first 0x52 byte after the OBIS code as the
+// scaler; meters that put their seconds counter there (EMH, EFR) produced a
+// garbage value for 256 s every 2^16 s (~18 h 12 min): logs 3006/1208.
+static bool obisReadEntry(const uint8_t* buffer, int nameTL, int sx,
+                          uint64_t* raw_out, int8_t* scaler_out) {
+  int pos = nameTL + 7;                       // after objName
+  for (int f = 0; f < 3 && pos >= 0; f++)     // status, valTime, unit
+    pos = smlSkip(buffer, pos, sx);
+  if (pos < 0 || pos >= sx) return false;
+
+  int8_t scaler = 0;
+  if (buffer[pos] == 0x52) {                  // Integer8 scaler
+    if (pos + 2 > sx) return false;
+    scaler = (int8_t)buffer[pos + 1];
+    pos += 2;
+  } else if (buffer[pos] == 0x01) {           // scaler omitted
+    pos += 1;
+  } else {
+    return false;
+  }
+
+  uint8_t type; int len, tlBytes;
+  if (!smlReadTL(buffer, pos, sx, &type, &len, &tlBytes)) return false;
+  if (type != 0x05 && type != 0x06) return false;
+  int vLen = len - tlBytes;
+  int vStart = pos + tlBytes;
+  if (vLen <= 0 || vLen > 8 || vStart + vLen > sx) return false;
+  uint64_t raw64 = 0;
+  for (int k = 0; k < vLen; k++) raw64 = (raw64 << 8) | buffer[vStart + k];
+  if (type == 0x05) {
+    uint64_t signBit = 1ULL << (vLen * 8 - 1);
+    if (raw64 & signBit) raw64 |= ~((signBit << 1) - 1);
+  }
+  *raw_out = raw64;
+  *scaler_out = scaler;
+  return true;
+}
+
 // Finds an OBIS code in an SML buffer and returns the raw integer value
 // and its SML scaler byte. The raw value is sign-extended for signed types (0x5x).
 // Returns false if the OBIS code is not found or the value type is unsupported.
 bool obisExtractRaw(uint8_t* buffer, int px, int sx, uint8_t* code,
                     uint64_t* raw_out, int8_t* scaler_out) {
+  // Structured parse of a well-formed list entry (objName TL 0x07 before the code).
+  for (int i = px + 1; i < sx - 12; i++) {
+    if (buffer[i - 1] == 0x07 && memcmp(&buffer[i], code, 6) == 0) {
+      if (obisReadEntry(buffer, i - 1, sx, raw_out, scaler_out)) return true;
+      break;
+    }
+  }
+  // Fallback for entries that are not encoded as expected: the old byte scan.
   for (int i = px; i < sx - 12; i++) {
     if (memcmp(&buffer[i], code, 6) == 0) {
       for (int j = i + 6; j < i + 40 && j < sx; j++) {

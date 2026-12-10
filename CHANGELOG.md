@@ -4,7 +4,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.6.0] - unreleased (test build 1.6.0-t13 for the local long-term tests)
+## [1.6.0] - unreleased (test build 1.6.0-t14 for the local long-term tests)
+
+### Fixed in 1.6.0-t14 (existing since before 1.6.0)
+- SML meters that send their seconds counter in an entry's valTime (seen on
+  Z19/EMH and AB4/EFR) could not be read for ~5 min every 18 h 12 min
+  (2^16 s), logging bursts of 3006 and 1208. The parser took the first 0x52
+  byte after the OBIS code as the scaler; while the counter's second byte was
+  0x52 (256 s) it read the unit as the value. The list entry is now parsed by
+  its structure (status, valTime and unit skipped by their encoded length);
+  the old byte scan stays only as a fallback for entries that are not
+  encoded as expected. Earlier firmware had a ~68 min gap (4096 s) at the
+  same rhythm.
 
 ### Fixed in 1.6.0-t13 (existing since before 1.6.0)
 - A pulled update on a full NVS lost its automatic rollback: the flags
