@@ -131,7 +131,7 @@ void Legacy_import()
   size_t n;
   const LegacyField *fields = Legacy_fields(n);
   char val[129];
-  bool garbage = false, rescued = false;
+  bool garbage = false, rescued = false, keptEmpty = false;
   for (size_t i = 0; i < n; i++)
   {
     const LegacyField &lf = fields[i];
@@ -153,6 +153,11 @@ void Legacy_import()
         // previous / default value.
         String copy;
         if (Rescue_fallback(lf.key, val, min((size_t)lf.len, (size_t)f->size), copy)) { text = copy; rescued = true; break; }
+        // Empty required connection value and no rescue copy (NVS too full
+        // for one, log 2013): keep our own value. Seen on tes: a stale blob
+        // with an empty backend ID, re-imported after a rollback to 1.5.4,
+        // would otherwise wipe the working ID and leave the device at 403.
+        if (val[0] == '\0' && Rescue_isRequired(lf.key)) { keptEmpty = true; continue; }
         if (strnlen(val, lf.len) >= lf.len || !textPlausible(val)) { garbage = true; continue; }
         text = String(val).substring(0, f->size - 1);
         break;
@@ -162,6 +167,7 @@ void Legacy_import()
   }
   if (garbage) Log_Add(2003);
   if (rescued) Log_Add(2014);
+  if (keptEmpty) Log_Add(2016);
 
   Preferences p;
   p.begin("cfg", false);

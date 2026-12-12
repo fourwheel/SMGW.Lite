@@ -153,6 +153,13 @@ bool Rescue_fallback(const char *key, const char *blobValue, size_t size, String
   return true;
 }
 
+bool Rescue_isRequired(const char *key)
+{
+  for (size_t i = 0; i < RESCUE_FIELDS; i++)
+    if (strcmp(RESCUE_KEYS[i].key, key) == 0) return RESCUE_KEYS[i].required;
+  return false;
+}
+
 int Rescue_state() { return s_state; }
 
 // ---------------------------------------------------------------------------

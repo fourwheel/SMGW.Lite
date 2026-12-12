@@ -4,7 +4,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.6.0] - unreleased (test build 1.6.0-t18 for the local long-term tests)
+## [1.6.0] - unreleased (test build 1.6.0-t19 for the local long-term tests)
+
+### Fixed in 1.6.0-t19
+- Importing the IotWebConf blob no longer overwrites a working WiFi/backend
+  setting (SSID, endpoint, ID, token, AP password) with an empty value from
+  the blob when there is no rescue copy to take it from (NVS too full, log
+  2013). The own value is kept instead (new log 2016). Seen on tes: after a
+  rollback to 1.5.4 the stale blob with an empty backend ID would have been
+  re-imported and left the device answering 403.
 
 ### Changed in 1.6.0-t18
 - Every value field of the wire format is optional and follows only its own

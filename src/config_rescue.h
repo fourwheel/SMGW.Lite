@@ -22,6 +22,10 @@ bool Rescue_import();
 // the copy is valid, out = the copy's value and true. False for other keys.
 bool Rescue_fallback(const char *key, const char *blobValue, size_t size, String &out);
 
+// True for the connection settings that must not be empty (SSID, backend
+// endpoint / ID / token, AP password).
+bool Rescue_isRequired(const char *key);
+
 // Refresh the copy from the live settings if they are plausible. Writes only
 // the changed keys, and only while enough NVS stays free (else log 2013).
 // Called at boot and after every settings change.
