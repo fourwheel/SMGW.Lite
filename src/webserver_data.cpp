@@ -328,7 +328,8 @@ void Webserver_ShowMeterValues()
   s += String(MeterValue_EntrySize()) + " bytes | ";
   s += MeterValue_BuildFieldsParam();
   s += R"rawliteral(</p>
-<table><tr><th>Index</th><th>Count</th><th>Timestamp</th><th>Unix</th><th>Consumption (1.8.0)</th>)rawliteral";
+<table><tr><th>Index</th><th>Count</th><th>Timestamp</th><th>Unix</th>)rawliteral";
+  if (config_180_enabled)         s += "<th>Consumption (1.8.0)</th>";
   if (config_temperature_enabled) s += "<th>Temperature</th>";
   if (config_solar_enabled)       s += "<th>myStrom (0.1 Wh)</th>";
   if (config_obis280_enabled)     s += "<th>Infeed (2.8.0)</th>";
@@ -348,7 +349,7 @@ void Webserver_ShowMeterValues()
     }
     String row = "<tr><td>" + String(m) + "</td><td>" + String(count++) + "</td>";
     row += "<td>" + String(Time_formatTimestamp(ts)) + "</td><td>" + String(ts) + "</td>";
-    row += "<td>" + (m180 != (uint32_t)METER_VALUE_NONE ? String(m180) : String("-")) + "</td>";
+    if (config_180_enabled)         row += "<td>" + String(m180) + "</td>";
     if (config_temperature_enabled) row += "<td>" + (temp != METER_VALUE_NONE ? String(temp) : String("-")) + "</td>";
     if (config_solar_enabled)       row += "<td>" + ((int32_t)solar != METER_VALUE_NONE ? String((int32_t)solar) : String("-")) + "</td>";
     if (config_obis280_enabled)     row += "<td>" + String(m280)  + "</td>";

@@ -26,6 +26,7 @@ struct MeterValue {
 extern bool     config_temperature_enabled;
 extern bool     config_solar_enabled;
 extern bool     config_obis280_enabled;
+extern bool     config_180_enabled;     // 1.8.0 in the wire format ("Netzbezug", = !thermo_only)
 
 // Ring-buffer state
 extern uint8_t* MeterValueBuffer;
@@ -44,6 +45,7 @@ extern int  last_init_buffer_kb;
 extern bool last_init_temp;
 extern bool last_init_solar;
 extern bool last_init_280;
+extern bool last_init_180;
 
 // Display helpers used by sysinfo handler
 extern bool          meter_value_buffer_is_auto;

@@ -411,7 +411,8 @@ void Param_configSaved()
   // when a setting that affects the binary layout actually changed.
   // Saving unrelated settings must not silently discard buffered meter data.
   bool layout_changed =
-    ((config_temperature_object.isChecked() || thermo_only_object.isChecked()) != last_init_temp) ||
+    (!thermo_only_object.isChecked()       != last_init_180)   ||
+    (config_temperature_object.isChecked() != last_init_temp)  ||
     (config_solar_object.isChecked()       != last_init_solar) ||
     (config_280_object.isChecked()         != last_init_280)   ||
     (atoi(Meter_Value_Buffer_Size_Char)    != last_init_buffer_kb);

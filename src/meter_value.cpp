@@ -9,6 +9,7 @@
 bool     config_temperature_enabled = false;
 bool     config_solar_enabled       = false;
 bool     config_obis280_enabled     = false;
+bool     config_180_enabled         = true;
 
 uint8_t* MeterValueBuffer           = nullptr;
 int      Meter_Value_Buffer_Size    = 234;
@@ -75,6 +76,7 @@ int  last_init_buffer_kb = -1;
 bool last_init_temp      = false;
 bool last_init_solar     = false;
 bool last_init_280       = false;
+bool last_init_180       = true;
 
 bool         meter_value_buffer_is_auto  = false;
 
@@ -83,7 +85,8 @@ bool         meter_value_buffer_is_auto  = false;
 // ---------------------------------------------------------------------------
 size_t MeterValue_EntrySize()
 {
-  size_t s = 4 + 4;
+  size_t s = 4;
+  if (config_180_enabled)         s += 4;
   if (config_temperature_enabled) s += 4;
   if (config_solar_enabled)       s += 4;
   if (config_obis280_enabled)     s += 4;
@@ -97,7 +100,10 @@ static inline size_t MeterValue_Offset(int index)
 
 String MeterValue_BuildFieldsParam()
 {
-  String fields = "fields=ts,m180";
+  // Every value field is optional (1.6.0-t18); the backend stores a missing
+  // m180 as NULL ("not measured").
+  String fields = "fields=ts";
+  if (config_180_enabled)         fields += ",m180";
   if (config_temperature_enabled) fields += ",temp";
   // solar01 = signed, 0.1 Wh. The old token "solar" meant Ws (pre 1.4.7);
   // the backend converts both to Ws.
@@ -115,7 +121,7 @@ void MeterValue_write(int index, uint32_t ts, uint32_t m180,
   if (!MeterValueBuffer) return;
   size_t o = MeterValue_Offset(index);
   memcpy(MeterValueBuffer + o, &ts,   4); o += 4;
-  memcpy(MeterValueBuffer + o, &m180, 4); o += 4;
+  if (config_180_enabled)         { memcpy(MeterValueBuffer + o, &m180, 4); o += 4; }
   if (config_temperature_enabled) { memcpy(MeterValueBuffer + o, &temp,  4); o += 4; }
   if (config_solar_enabled)       { memcpy(MeterValueBuffer + o, &solar, 4); o += 4; }
   if (config_obis280_enabled)     { memcpy(MeterValueBuffer + o, &m280,  4); }
@@ -128,7 +134,7 @@ void MeterValue_read(int index, uint32_t &ts, uint32_t &m180,
   if (!MeterValueBuffer) return;
   size_t o = MeterValue_Offset(index);
   memcpy(&ts,   MeterValueBuffer + o, 4); o += 4;
-  memcpy(&m180, MeterValueBuffer + o, 4); o += 4;
+  if (config_180_enabled)         { memcpy(&m180, MeterValueBuffer + o, 4); o += 4; }
   if (config_temperature_enabled) { memcpy(&temp,  MeterValueBuffer + o, 4); o += 4; }
   if (config_solar_enabled)       { memcpy(&solar, MeterValueBuffer + o, 4); o += 4; }
   if (config_obis280_enabled)     { memcpy(&m280,  MeterValueBuffer + o, 4); }
@@ -174,8 +180,10 @@ int MeterValue_calc_max_slots_for_display()
 // ---------------------------------------------------------------------------
 void MeterValue_init_Buffer()
 {
-  // Thermometer-only: the temperature is the payload, always in the buffer.
-  config_temperature_enabled = config_temperature_object.isChecked() || thermo_only_object.isChecked();
+  // Each field follows only its own setting (1.6.0-t18). Before, thermo_only
+  // also forced the temperature into the buffer.
+  config_180_enabled         = !thermo_only_object.isChecked();
+  config_temperature_enabled = config_temperature_object.isChecked();
   config_solar_enabled       = config_solar_object.isChecked();
   config_obis280_enabled     = config_280_object.isChecked();
 
@@ -224,7 +232,8 @@ void MeterValue_init_Buffer()
   DLOGF("MeterValue buffer init: %d slots x %d bytes = %d bytes total (%s)\n",
         Meter_Value_Buffer_Size, (int)MeterValue_EntrySize(), (int)total,
         meter_value_buffer_is_auto ? "auto" : "manual");
-  DLOGF("  Fields: ts,m180%s%s%s\n",
+  DLOGF("  Fields: ts%s%s%s%s\n",
+        config_180_enabled         ? ",m180"  : "",
         config_temperature_enabled ? ",temp"  : "",
         config_solar_enabled       ? ",solar01" : "",
         config_obis280_enabled     ? ",m280"  : "");
@@ -233,6 +242,7 @@ void MeterValue_init_Buffer()
   last_init_temp      = config_temperature_enabled;
   last_init_solar     = config_solar_enabled;
   last_init_280       = config_obis280_enabled;
+  last_init_180       = config_180_enabled;
 }
 
 void resetMeterValue(MeterValue &val)

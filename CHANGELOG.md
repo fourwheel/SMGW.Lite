@@ -4,7 +4,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.6.0] - unreleased (test build 1.6.0-t17 for the local long-term tests)
+## [1.6.0] - unreleased (test build 1.6.0-t18 for the local long-term tests)
+
+### Changed in 1.6.0-t18
+- Every value field of the wire format is optional and follows only its own
+  checkbox: with "Netzbezug (1.8.0)" off, `m180` is left out of `fields=`
+  and the buffer (t17 sent it as 0x80000000). The temperature is no longer
+  forced into the buffer by the thermometer-only mode; it follows only
+  "Temperatursensor" / myStrom. thermo_only keeps its other effects (no
+  telegram watchdog, temperature counts as a change, store without 1.8.0).
+- **Backend (deploy before any device runs t18):** a manifest without `m180`
+  stores 1.8.0 as NULL (before: 0); empty slots are still skipped.
 
 ### Changed in 1.6.0-t17
 - "Netzbezug (1.8.0)" off now really means "1.8.0 not sent": the value is

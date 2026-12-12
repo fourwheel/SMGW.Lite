@@ -73,8 +73,7 @@ void Webserver_HandleSysInfo()
   {
     const char* W = " style='background:#d4edda'";
     const char* N = "";
-    // 1.8.0 is not sent with "Netzbezug" off (thermo_only), see MeterValue_store().
-    const char* w180  = thermo_only_object.isChecked() ? N : W;
+    const char* w180  = config_180_enabled         ? W : N;
     const char* w280  = config_obis280_enabled     ? W : N;
     const char* wTemp = config_temperature_enabled ? W : N;
     const char* wSol  = config_solar_enabled        ? W : N;

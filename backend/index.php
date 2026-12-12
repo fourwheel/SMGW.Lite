@@ -39,7 +39,8 @@ if (isset($_GET['backend_test']) && $_GET['backend_test'] === "true") {
 // New clients send a self-describing "fields=" URL parameter that lists every
 // field present in each binary entry in order:
 //
-//   fields=ts,m180[,temp][,solar01|solar][,m280]
+//   fields=ts[,m180][,temp][,solar01|solar][,m280]
+//   (m180 always present before firmware 1.6.0-t18)
 //
 // This replaces the old PV_included / 280_included boolean flags and makes
 // the protocol forward-compatible: adding a new field only requires adding a
@@ -175,8 +176,10 @@ for ($i = 0; $i < $dataCount; $i++) {
 
     // Assign parsed fields to named variables with safe defaults
     $timestamp   = $parsed['ts']    ?? 0;
+    // NULL = 1.8.0 not measured: m180 not in the manifest (firmware >=
+    // 1.6.0-t18 with "Netzbezug" off) or sent as 0x80000000 (1.6.0-t17).
     // array_key_exists, not ??: a NULL 1.8.0 must stay NULL, not become 0.
-    $meter       = array_key_exists('m180', $parsed) ? $parsed['m180'] : 0;
+    $meter       = array_key_exists('m180', $parsed) ? $parsed['m180'] : null;
     $temperature = $parsed['temp']  ?? null; // NULL: not sent or no value read
     // Always stored in Ws, as before: firmware >= 1.4.7 sends 0.1 Wh (no int32
     // overflow at ~596 kWh), 1 * 0.1 Wh = 360 Ws.
@@ -205,7 +208,7 @@ for ($i = 0; $i < $dataCount; $i++) {
     // Skip uninitialised / empty slots.
     // The ESP32 zeroes the entire buffer on init and after a successful send,
     // so meter_value_180 == 0 reliably identifies an unused slot.
-    if ($timestamp === 0 && $meter === 0) continue;
+    if ($timestamp === 0 && ($meter === 0 || $meter === null)) continue;
 
     $entries[] = [
         "timestamp"   => $timestamp,
