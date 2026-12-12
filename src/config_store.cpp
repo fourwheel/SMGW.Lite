@@ -44,7 +44,7 @@ CfgFlag DebugFromOtherClient_object;
 
 static const char *const GROUPS[] = {
   "WLAN &amp; Ger&auml;t", "Advanced Sys Config", "Telegram Param", "Backend Config",
-  "Taf config", "Additional Meters &amp; Sensors", "Debug Helpers",
+  "Taf config", "Messwerte &amp; Sensoren", "Debug Helpers",
 };
 
 // ---------------------------------------------------------------------------
@@ -72,20 +72,24 @@ static const CfgField FIELDS[] = {
   { "taf7_min",     "cfg",  I, 4, "Taf 7 minute",                                 taf7_param,                        NUM_LEN, 1,   60, "15",                     0 },
   { "taf14_on",     "cfg",  B, 4, "Taf 14 activated",                             &taf14_b_object,                   0,       0,   0,  "1",                      0 },
   { "taf14_s",      "cfg",  I, 4, "Taf 14 Meter Interval (s)",                    taf14_param,                       NUM_LEN, 1,  100, "60",                     0 },
-  { "mystrom_on",   "cfg",  B, 5, "MyStrom PV",                                   &mystrom_PV_object,                0,       0,   0,  "0",                      0 },
-  { "mystrom_ip",   "cfg",  S, 5, "MyStrom PV IP",                                mystrom_PV_IP,                     STR_LEN, 0,   0,  "",                       0 },
-  { "temp_on",      "cfg",  B, 5, "Temperature Sensor active",                    &temperature_object,               0,       0,   0,  "0",                      0 },
+  // Group 5 ("Messwerte & Sensoren") (webserver_config.cpp): thermo_only
+  // appears inverted as "Netzbezug (1.8.0)" (off = no meter, only a DS18B20,
+  // e.g. tks); buf_solar and buf_temp are not shown: buf_solar follows
+  // mystrom_on, buf_temp follows temp_on OR mystrom_on (myStrom also delivers
+  // a temperature). led_blink is not shown on the page any more.
+  { "thermo_only",  "cfg",  B, 5, "Netzbezug (1.8.0)",                            &thermo_only_object,               0,       0,   0,  "0",                      0 },
+  { "buf_280",      "cfg",  B, 5, "Netzeinspeisung (2.8.0)",                      &config_280_object,                0,       0,   0,  "1",                      0 },
+  { "mystrom_on",   "cfg",  B, 5, "myStrom (PV-Erzeugung + Temperatur)",          &mystrom_PV_object,                0,       0,   0,  "0",                      0 },
+  { "mystrom_ip",   "cfg",  S, 5, "myStrom-IP",                                   mystrom_PV_IP,                     STR_LEN, 0,   0,  "",                       0 },
+  { "temp_on",      "cfg",  B, 5, "Temperatursensor (DS18B20)",                   &temperature_object,               0,       0,   0,  "0",                      0 },
   { "buf_temp",     "cfg",  B, 5, "Store Temperature in buffer",                  &config_temperature_object,        0,       0,   0,  "0",                      0 },
   { "buf_solar",    "cfg",  B, 5, "Store myStrom in buffer",                      &config_solar_object,              0,       0,   0,  "0",                      0 },
-  { "buf_280",      "cfg",  B, 5, "Store Infeed (2.8.0) in buffer",               &config_280_object,                0,       0,   0,  "0",                      0 },
-  // No meter attached, only a DS18B20 (e.g. tks): stores without telegram, 1.8.0 stays 0.
-  { "thermo_only",  "cfg",  B, 5, "Thermometer only (no meter)",                  &thermo_only_object,               0,       0,   0,  "0",                      0 },
   { "dbg_offline",  "cfg",  B, 6, "Set Device offline (Pretend no Wifi)",         &DebugSetOffline_object,           0,       0,   0,  "0",                      0 },
   { "dbg_other",    "cfg",  B, 6, "Get Meter Value from other SMGWLite Client",   &DebugFromOtherClient_object,      0,       0,   0,  "0",                      0 },
+  { "dbg_other_ip", "cfg",  S, 6, "IP to get Meter Values From",                  DebugMeterValueFromOtherClientIP,  STR_LEN, 0,   0,  "",                       0 },
   // Off: the high-volume routine entries 1010/1011/1017 and the value count
   // (100000+n) are not logged, see log_buffer.cpp.
   { "log_verbose",  "cfg",  B, 6, "Verbose log (TAF triggers, stores, value counts)", &log_verbose_object,      0,       0,   0,  "0",                      0 },
-  { "dbg_other_ip", "cfg",  S, 6, "IP to get Meter Values From",                  DebugMeterValueFromOtherClientIP,  STR_LEN, 0,   0,  "",                       0 },
 };
 #undef B
 #undef I

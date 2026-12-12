@@ -47,12 +47,89 @@ static String esc(const String &s)
   return o;
 }
 
+// Page-only rules for the group "Messwerte & Sensoren". The store keeps its keys
+// unchanged (they are the persistent layout); only this page combines them.
+// A sensor is read and sent together: the hidden key is on if its primary or
+// its second checkbox is checked. myStrom also delivers a temperature, so
+// buf_temp (send the temperature, whatever its source) follows both the
+// DS18B20 and myStrom (e.g. N41: myStrom on, DS18B20 off, temperature sent).
+static const struct { const char *key, *primary, *also; } FOLLOWS[] = {
+  { "buf_solar", "mystrom_on", nullptr      },
+  { "buf_temp",  "temp_on",    "mystrom_on" },
+};
+// Not shown and never written by this page; the stored value (or default)
+// stays in effect.
+static const char *const HIDDEN_KEYS[] = { "led_blink" };
+// Shown as "Netzbezug (1.8.0)": checked = a meter is attached = thermo_only off.
+static const char INVERTED_KEY[] = "thermo_only";
+// Row shown only while the checkbox is checked (it stays in the form, so the
+// value is kept when the sensor is switched off).
+static const struct { const char *key, *showIf; } SHOW_IF[] = {
+  { "mystrom_ip",   "mystrom_on" },
+  { "dbg_other_ip", "dbg_other"  },
+};
+// A change of one of these runs the backend connection test after saving.
+static const char *const BACKEND_KEYS[] = { "be_endpoint", "be_id", "be_token" };
+
+static bool isFollower(const char *key)
+{
+  for (const auto &l : FOLLOWS) if (strcmp(l.key, key) == 0) return true;
+  return false;
+}
+
+static bool isHidden(const char *key)
+{
+  for (const char *k : HIDDEN_KEYS) if (strcmp(k, key) == 0) return true;
+  return false;
+}
+
+// Checkbox state for the stored settings. A checkbox is only shown checked if
+// the keys it is the primary for are on too, so a mixed state (e.g. DS18B20
+// on, temperature not sent) becomes consistent with the next save.
+static bool shownChecked(const CfgField &f)
+{
+  bool on = ((CfgFlag *)f.value)->on;
+  if (strcmp(f.key, INVERTED_KEY) == 0) on = !on;
+  for (const auto &l : FOLLOWS)
+  {
+    if (strcmp(l.primary, f.key) != 0) continue;
+    const CfgField *h = Cfg_find(l.key);
+    if (h && !((CfgFlag *)h->value)->on) on = false;
+  }
+  return on;
+}
+
 // Value as submitted by the form, in Cfg_check() format. An unchecked checkbox
 // is simply absent from the form, hence "0".
 static String formValue(const CfgField &f)
 {
-  if (f.type == CfgType::Bool) return server.hasArg(f.key) ? "1" : "0";
-  return server.arg(f.key);
+  if (f.type != CfgType::Bool) return server.arg(f.key);
+  for (const auto &l : FOLLOWS)
+    if (strcmp(l.key, f.key) == 0)
+      return (server.hasArg(l.primary) || (l.also && server.hasArg(l.also))) ? "1" : "0";
+  bool checked = server.hasArg(f.key);
+  if (strcmp(f.key, INVERTED_KEY) == 0) checked = !checked;
+  return checked ? "1" : "0";
+}
+
+// Runs the existing test (/testBackendConnectionRun) from the browser after a
+// save that changed the backend settings. It blocks loop() for a few seconds
+// like the test page in /sysinfo; telegrams queue up meanwhile and are drained
+// frame by frame afterwards.
+static String backendTestBanner()
+{
+  if (!WifiMgr_isOnline())
+    return "<div class='hint'>Verbindungstest zum Backend nicht m&ouml;glich: Ger&auml;t ist nicht online. "
+           "Sp&auml;ter unter Sysinfo &rarr; Backend Test pr&uuml;fen.</div>";
+  return "<div id='bt' class='hint'>&#9203; Verbindung zum Backend wird gepr&uuml;ft&hellip;</div>"
+         "<script>(function(){var e=document.getElementById('bt');"
+         "function l(n,ok){return n+': '+(ok?'&#9989;':'&#10060;');}"
+         "fetch('/testBackendConnectionRun').then(function(r){return r.json();}).then(function(d){"
+         "e.innerHTML=d.host_ok?l('Backend erreichbar',1)+' &middot; '+l('Zertifikat',d.cert_ok)+' &middot; '+l('ID &amp; Token',d.auth_ok)"
+         ":l('Backend erreichbar',0)+' (Endpoint oder Internet pr&uuml;fen)';"
+         "e.className=(d.host_ok&&d.cert_ok&&d.auth_ok)?'ok':'err';"
+         "}).catch(function(){e.innerHTML='Verbindungstest: keine Antwort vom Ger&auml;t';e.className='err';});"
+         "})();</script>";
 }
 
 static void sendPage(bool fromForm, const String *errors, const String &banner)
@@ -74,6 +151,12 @@ static void sendPage(bool fromForm, const String *errors, const String &banner)
 
   for (uint8_t g = 0; Cfg_groupTitle(g); g++)
   {
+    // A group whose settings are all hidden (Advanced Sys Config: only
+    // led_blink) is not shown at all.
+    bool visible = false;
+    for (size_t i = 0; i < n; i++)
+      if (fields[i].group == g && !isFollower(fields[i].key) && !isHidden(fields[i].key)) visible = true;
+    if (!visible) continue;
     s += "<fieldset><legend>";
     s += Cfg_groupTitle(g);
     s += "</legend>";
@@ -82,10 +165,14 @@ static void sendPage(bool fromForm, const String *errors, const String &banner)
     {
       const CfgField &f = fields[i];
       if (f.group != g) continue;
+      if (isFollower(f.key) || isHidden(f.key)) continue; // set with its checkbox / not shown
       String id = f.key;
+      bool wrapped = false;
+      for (const auto &d : SHOW_IF) if (strcmp(d.key, f.key) == 0) wrapped = true;
+      if (wrapped) s += "<div id='row_" + id + "'>";
       if (f.type == CfgType::Bool)
       {
-        bool on = fromForm ? server.hasArg(f.key) : ((CfgFlag *)f.value)->on;
+        bool on = fromForm ? server.hasArg(f.key) : shownChecked(f);
         s += "<label><input type='checkbox' name='" + id + "' value='1'";
         if (on) s += " checked";
         s += "> ";
@@ -110,10 +197,20 @@ static void sendPage(bool fromForm, const String *errors, const String &banner)
       }
       if (errors && errors[i].length())
         s += "<div class='em'>" + errors[i] + "</div>";
+      if (wrapped) s += "</div>";
     }
     s += "</fieldset>";
   }
-  s += "<button type='submit'>Speichern</button></form></div></body></html>";
+  s += "<button type='submit'>Speichern</button></form></div><script>";
+  for (const auto &d : SHOW_IF)
+  {
+    s += "(function(){var c=document.getElementsByName('";
+    s += d.showIf;
+    s += "')[0],r=document.getElementById('row_";
+    s += d.key;
+    s += "');if(!c||!r)return;function u(){r.style.display=c.checked?'':'none';}c.addEventListener('change',u);u();})();";
+  }
+  s += "</script></body></html>";
 
   server.sendHeader("Cache-Control", "no-cache, no-store, must-revalidate");
   server.send(200, "text/html; charset=UTF-8", s);
@@ -141,6 +238,7 @@ void Webserver_HandleConfig()
   bool valid = true;
   for (size_t i = 0; i < n; i++)
   {
+    if (isHidden(fields[i].key)) continue;
     String v = formValue(fields[i]);
     if ((fields[i].flags & CFG_SECRET) && v.isEmpty()) continue; // unchanged
     errors[i] = Cfg_check(fields[i], v);
@@ -155,14 +253,17 @@ void Webserver_HandleConfig()
   // Only changed values are written, so a setting never touched keeps
   // following its default.
   int written = 0, failed = 0;
+  bool backendChanged = false;
   for (size_t i = 0; i < n; i++)
   {
     const CfgField &f = fields[i];
+    if (isHidden(f.key)) continue;
     String v = formValue(f);
     if ((f.flags & CFG_SECRET) && v.isEmpty()) continue;
     if (v == Cfg_text(f)) continue;
     if (Cfg_put(f, v)) written++;
     else               failed++;
+    for (const char *k : BACKEND_KEYS) if (strcmp(k, f.key) == 0) backendChanged = true;
   }
   Cfg_load(); // the page then shows what is really stored
   if (written > 0) Param_configSaved();
@@ -174,5 +275,6 @@ void Webserver_HandleConfig()
     sendPage(false, nullptr, "<div class='err'>Nicht (vollst&auml;ndig) gespeichert &ndash; Speicherfehler. Bitte erneut speichern.</div>");
     return;
   }
-  sendPage(false, nullptr, "<div class='ok'>&#9989; Konfiguration gespeichert &ndash; <a href='/'>Zur Startseite</a></div>");
+  sendPage(false, nullptr, String("<div class='ok'>&#9989; Konfiguration gespeichert &ndash; <a href='/'>Zur Startseite</a></div>") +
+                           (backendChanged ? backendTestBanner() : String()));
 }

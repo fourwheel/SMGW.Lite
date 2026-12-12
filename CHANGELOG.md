@@ -4,7 +4,41 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.6.0] - unreleased (test build 1.6.0-t14 for the local long-term tests)
+## [1.6.0] - unreleased (test build 1.6.0-t16 for the local long-term tests)
+
+### Changed in 1.6.0-t16
+- /config: the group is now called "Messwerte & Sensoren" (t15: "Gesendete
+  Daten"), without the hint line; the row "IP to get Meter Values From" sits
+  directly below its checkbox.
+- /config: the group "Advanced Sys Config" is gone (its only setting, LED
+  Blink, is no longer shown). A group whose settings are all hidden is not
+  shown.
+- "Netzeinspeisung (2.8.0)" (`buf_280`) is on by default. Devices that
+  imported their settings from IotWebConf (every device coming from 1.5.x)
+  have the value stored and keep it; only new or erased devices (ts3) follow
+  the new default.
+- /config: "myStrom (PV-Erzeugung + Temperatur)" also sends the temperature
+  myStrom delivers: `buf_temp` is now on if the DS18B20 OR myStrom is checked.
+  t15 tied `buf_temp` to the DS18B20 only, so saving the settings of a myStrom
+  device without DS18B20 (N41) would have stopped sending its temperature.
+  t15 only ran on ts3.
+- The row "IP to get Meter Values From" only appears while "Get Meter Value
+  from other SMGWLite Client" is checked.
+- "LED Blink" is no longer shown on /config; the stored value (default on)
+  stays in effect.
+
+### Changed in 1.6.0-t15
+- /config: the group "Additional Meters & Sensors" is now "Gesendete Daten"
+  with one checkbox per value: Netzbezug (1.8.0), Netzeinspeisung (2.8.0),
+  myStrom, Temperatursensor. "Netzbezug" off is the thermometer-only mode
+  (`thermo_only`). myStrom and the temperature sensor are read and sent
+  together (one checkbox sets `mystrom_on`+`buf_solar` / `temp_on`+`buf_temp`;
+  shown checked only if both are on). The myStrom IP row only appears while
+  myStrom is checked. The NVS keys are unchanged; a device keeps its current
+  behaviour until its settings are saved again.
+- After a save that changed the backend endpoint, ID or token, the page runs
+  the backend connection test (host, certificate, ID & token) and shows the
+  result. Offline (AP only) it shows a hint instead.
 
 ### Fixed in 1.6.0-t14 (existing since before 1.6.0)
 - SML meters that send their seconds counter in an entry's valTime (seen on
