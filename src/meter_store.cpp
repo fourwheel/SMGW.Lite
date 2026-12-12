@@ -27,8 +27,10 @@ unsigned long last_taf14_meter_value      = 0;
 // (PrevMeterValue), i.e. storing v would only duplicate that entry.
 bool MeterValue_unchangedSincePrev(const MeterValue &v)
 {
+  // With "Netzbezug" off the stored 1.8.0 is METER_VALUE_NONE while
+  // LastMeterValue may hold a telegram value: 1.8.0 is not compared then.
   return PrevMeterValue.timestamp > 0
-      && v.meter_value_180 == PrevMeterValue.meter_value_180
+      && (thermo_only_object.isChecked() || v.meter_value_180 == PrevMeterValue.meter_value_180)
       && v.meter_value_280 == PrevMeterValue.meter_value_280
       && v.solar           == PrevMeterValue.solar
       // Thermometer-only: the temperature is the only value that changes.
@@ -64,6 +66,10 @@ bool MeterValue_store(bool override)
   // the lock, so it never mixes two telegrams (telegramTask may replace
   // LastMeterValue on the other core meanwhile).
   MeterValue snap = MeterValue_getLast();
+  // "Netzbezug (1.8.0)" off (thermo_only): 1.8.0 is not sent even if a meter
+  // is attached and telegrams keep coming. METER_VALUE_NONE reaches the
+  // backend as NULL ("not measured"), unlike 0, which would be a reading.
+  if (thermo_only_object.isChecked()) snap.meter_value_180 = (uint32_t)METER_VALUE_NONE;
 
   // Without a 1.8.0 value the trigger stays set and the store is retried on
   // every pass, so 1200 was logged several times a minute (repeats are only

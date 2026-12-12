@@ -73,12 +73,14 @@ void Webserver_HandleSysInfo()
   {
     const char* W = " style='background:#d4edda'";
     const char* N = "";
+    // 1.8.0 is not sent with "Netzbezug" off (thermo_only), see MeterValue_store().
+    const char* w180  = thermo_only_object.isChecked() ? N : W;
     const char* w280  = config_obis280_enabled     ? W : N;
     const char* wTemp = config_temperature_enabled ? W : N;
     const char* wSol  = config_solar_enabled        ? W : N;
     s += "<tr><th>Time</th><th>1.8.0</th><th>2.8.0</th><th>Temp</th><th>MyStrom</th></tr>";
     s += String("<tr><td") + W    + ">" + String(Time_getEpochTime() - LastMeterValue.timestamp) + "s ago</td>"
-       + "<td" + W    + ">" + String(LastMeterValue.meter_value_180) + "</td>"
+       + "<td" + w180 + ">" + String(LastMeterValue.meter_value_180) + "</td>"
        + "<td" + w280  + ">" + String(LastMeterValue.meter_value_280) + "</td>"
        + "<td" + wTemp + ">" + (LastMeterValue.temperature != METER_VALUE_NONE ? String(LastMeterValue.temperature / 100.0) + "\xc2\xb0""C" : String("-")) + "</td>"
        + "<td" + wSol  + ">" + (LastMeterValue.solar != METER_VALUE_NONE ? String(LastMeterValue.solar) : String("-")) + "</td></tr>";

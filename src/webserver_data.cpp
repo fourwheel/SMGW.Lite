@@ -348,7 +348,7 @@ void Webserver_ShowMeterValues()
     }
     String row = "<tr><td>" + String(m) + "</td><td>" + String(count++) + "</td>";
     row += "<td>" + String(Time_formatTimestamp(ts)) + "</td><td>" + String(ts) + "</td>";
-    row += "<td>" + String(m180) + "</td>";
+    row += "<td>" + (m180 != (uint32_t)METER_VALUE_NONE ? String(m180) : String("-")) + "</td>";
     if (config_temperature_enabled) row += "<td>" + (temp != METER_VALUE_NONE ? String(temp) : String("-")) + "</td>";
     if (config_solar_enabled)       row += "<td>" + ((int32_t)solar != METER_VALUE_NONE ? String((int32_t)solar) : String("-")) + "</td>";
     if (config_obis280_enabled)     row += "<td>" + String(m280)  + "</td>";

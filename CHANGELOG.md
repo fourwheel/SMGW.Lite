@@ -4,7 +4,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.6.0] - unreleased (test build 1.6.0-t16 for the local long-term tests)
+## [1.6.0] - unreleased (test build 1.6.0-t17 for the local long-term tests)
+
+### Changed in 1.6.0-t17
+- "Netzbezug (1.8.0)" off now really means "1.8.0 not sent": the value is
+  stored as METER_VALUE_NONE and reaches the backend as NULL, also when a
+  meter is attached and telegrams keep coming (t16 sent the telegram value).
+  Thermometer-only devices (tks) send NULL instead of 0. The "Last Meter
+  Value" card shows 1.8.0 without green then; the buffer page shows "-".
+- **Backend (deploy before any device runs t17):** `index.php` stores
+  0x80000000 in `m180` as NULL. Rollback, power and identical-value checks
+  only run between two real 1.8.0 values, and a NULL never replaces the last
+  real value they compare against. Older backends would store 214,748,364.8
+  Wh instead.
 
 ### Changed in 1.6.0-t16
 - /config: the group is now called "Messwerte & Sensoren" (t15: "Gesendete

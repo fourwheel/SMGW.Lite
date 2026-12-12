@@ -160,8 +160,10 @@ for ($i = 0; $i < $dataCount; $i++) {
         // 'solar01' are signed as well; firmware < 1.4.7 sent negative values
         // wrapped to uint32_t, which this undoes too.
         // 0x80000000 (INT32_MIN) in 'temp' / 'solar01' means "no value read"
-        // (firmware >= 1.4.7, METER_VALUE_NONE) and is stored as NULL.
-        if (in_array($field_name, ['temp', 'solar01'], true) && $raw === 0x80000000) {
+        // (firmware >= 1.4.7, METER_VALUE_NONE) and is stored as NULL. In
+        // 'm180' it means "1.8.0 not measured" (firmware >= 1.6.0-t17 with
+        // "Netzbezug" switched off, e.g. a thermometer-only device).
+        if (in_array($field_name, ['temp', 'solar01', 'm180'], true) && $raw === 0x80000000) {
             $raw = null;
         } elseif (in_array($field_name, ['temp', 'solar', 'solar01'], true) && $raw >= 0x80000000) {
             $raw -= 0x100000000;
@@ -173,7 +175,8 @@ for ($i = 0; $i < $dataCount; $i++) {
 
     // Assign parsed fields to named variables with safe defaults
     $timestamp   = $parsed['ts']    ?? 0;
-    $meter       = $parsed['m180']  ?? 0;
+    // array_key_exists, not ??: a NULL 1.8.0 must stay NULL, not become 0.
+    $meter       = array_key_exists('m180', $parsed) ? $parsed['m180'] : 0;
     $temperature = $parsed['temp']  ?? null; // NULL: not sent or no value read
     // Always stored in Ws, as before: firmware >= 1.4.7 sends 0.1 Wh (no int32
     // overflow at ~596 kWh), 1 * 0.1 Wh = 360 Ws.
@@ -188,7 +191,7 @@ for ($i = 0; $i < $dataCount; $i++) {
     // meter below 100 kWh. (The limits used to be just above the meter
     // readings, e.g. 25000 for TA0; once TA0 passed 25,000 kWh on 2026-11-14
     // its raw values were stored as is and rejected as meter_rollback.)
-    if (in_array($id, ['TA0', 'TE0', 'TA1'], true) && $meter < 1000000)
+    if (in_array($id, ['TA0', 'TE0', 'TA1'], true) && $meter !== null && $meter < 1000000)
         {
             $meter *= 10000;
             if ($obis280 !== null) $obis280 *= 10000;
@@ -285,14 +288,25 @@ $stmt = mysqli_prepare($_link,
 mysqli_stmt_bind_param($stmt, "s", $id);
 mysqli_stmt_execute($stmt);
 $result = mysqli_stmt_get_result($stmt);
-if ($row = mysqli_fetch_array($result)) {
-    $prev["meter"]       = $row['meter_value'];
-    $prev["meter_solar"] = $row['meter_value_PV'] !== null ? (float)$row['meter_value_PV'] : null;
-    $prev["obis280"]     = $row['obis280'] !== null ? (int)$row['obis280'] : null;
-    $prev["timestamp"]   = $row['timestamp_client'];
-    $prev_change_ts      = $row['timestamp_client'];
-    while (($row = mysqli_fetch_array($result)) && $row['meter_value'] == $prev["meter"]) {
-        $prev_change_ts = $row['timestamp_client'];
+$rows = [];
+while ($row = mysqli_fetch_array($result)) $rows[] = $row;
+if ($rows) {
+    $prev["meter_solar"] = $rows[0]['meter_value_PV'] !== null ? (float)$rows[0]['meter_value_PV'] : null;
+    $prev["obis280"]     = $rows[0]['obis280'] !== null ? (int)$rows[0]['obis280'] : null;
+    $prev["timestamp"]   = $rows[0]['timestamp_client'];
+    // 1.8.0 can be NULL (not measured). The checks below compare against the
+    // last real value; NULL if there is none in the window (then unchecked).
+    $prev["meter"] = null;
+    foreach ($rows as $r) {
+        if ($r['meter_value'] === null) continue;
+        if ($prev["meter"] === null) {
+            $prev["meter"]  = $r['meter_value'];
+            $prev_change_ts = $r['timestamp_client'];
+        } elseif ($r['meter_value'] == $prev["meter"]) {
+            $prev_change_ts = $r['timestamp_client'];
+        } else {
+            break;
+        }
     }
 }
 mysqli_stmt_close($stmt);
@@ -378,11 +392,12 @@ try {
         // carry no information. PIN meters can legitimately report 0 W (e.g. during vacation)
         // with unchanged readings, so we keep those entries.
         // "tks" (fridge thermometer) is excluded entirely — it always reports the same meter value.
-        elseif ($id !== 'tks' && !$is_pin_meter && $item["meter"] == $prev["meter"] && ($item["meter_solar"] ?? null) === $prev["meter_solar"] && ($item["obis280"] ?? null) === $prev["obis280"]) {
+        elseif ($id !== 'tks' && !$is_pin_meter && $item["meter"] !== null && $item["meter"] == $prev["meter"] && ($item["meter_solar"] ?? null) === $prev["meter_solar"] && ($item["obis280"] ?? null) === $prev["obis280"]) {
             $rejection = "identical_meter_values";
         }
 
-        if ($rejection === null) {
+        // Rollback and power checks only between two real 1.8.0 values.
+        if ($rejection === null && $item["meter"] !== null && $prev["meter"] !== null) {
             // Average power since the meter reached its previous value (see
             // $prev_change_ts). meter values are in 0.1 Wh units; timestamps are Unix seconds.
             $delta_energy = ($item["meter"] - $prev["meter"]) / 10.0;          // Wh
@@ -406,13 +421,14 @@ try {
         $diag_rows[] = [
             'ts'      => $item["timestamp"],
             'ts_fmt'  => date("Y-m-d H:i:s", $item["timestamp"]),
-            'meter'   => $item["meter"],
+            // sml_diag.meter / prev_meter are NOT NULL: a NULL 1.8.0 shows as 0 there.
+            'meter'   => $item["meter"] ?? 0,
             'solar'   => $item["meter_solar"] ?? "",
             'obis280' => $item["obis280"] ?? "",
             'temp'    => isset($item["temperature"]) ? round($item["temperature"] / 100.0, 2) : "",
             'power_w' => round($power),
             'prev_ts' => $prev["timestamp"],
-            'prev_m'  => $prev["meter"],
+            'prev_m'  => $prev["meter"] ?? 0,
             'status'  => $rejection ?? "OK",
         ];
 
@@ -423,14 +439,17 @@ try {
 
         // Advance the "previous" pointer so the next entry is validated against
         // this one, not the one loaded from the database
-        if ($item["meter"] != $prev["meter"]) $prev_change_ts = $item["timestamp"];
+        // A NULL 1.8.0 does not replace the last real value.
+        if ($item["meter"] !== null) {
+            if ($item["meter"] != $prev["meter"]) $prev_change_ts = $item["timestamp"];
+            $prev["meter"] = $item["meter"];
+        }
         $prev["timestamp"]   = $item["timestamp"];
-        $prev["meter"]       = $item["meter"];
         $prev["meter_solar"] = $item["meter_solar"] ?? null;
         $prev["obis280"]     = $item["obis280"] ?? null;
 
         // Clamp meter value to zero just in case (should never be negative here)
-        $meter_val = max(0, $item["meter"]);
+        $meter_val = $item["meter"] !== null ? max(0, $item["meter"]) : null;
 
         // Temperature is stored as integer * 100 on the ESP32 (e.g. 2150 = 21.50 degC)
         // NULL when no value was read or the field was not sent (vs. 0.0 = a real 0 degC)
