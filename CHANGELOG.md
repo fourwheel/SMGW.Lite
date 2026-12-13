@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.6.0] - unreleased (test build 1.6.0-t19 for the local long-term tests)
 
 ### Fixed in 1.6.0-t19
+- **Backend:** `m180` = 0x80000000 is no longer stored as NULL (the t17
+  encoding, no device runs t17 any more). Old firmware misreads 1.8.0 as
+  exactly that value in the valTime window; as NULL it bypassed the rollback
+  and power checks and was stored with the garbage 2.8.0 of the same
+  telegram (AB4 2026-12-12 16:03, TE6 12.12 18:01 and 13.12 12:15, 2.8.0 =
+  2147483648). It is now rejected again like any implausible value.
 - Importing the IotWebConf blob no longer overwrites a working WiFi/backend
   setting (SSID, endpoint, ID, token, AP password) with an empty value from
   the blob when there is no rescue copy to take it from (NVS too full, log

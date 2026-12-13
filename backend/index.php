@@ -161,10 +161,13 @@ for ($i = 0; $i < $dataCount; $i++) {
         // 'solar01' are signed as well; firmware < 1.4.7 sent negative values
         // wrapped to uint32_t, which this undoes too.
         // 0x80000000 (INT32_MIN) in 'temp' / 'solar01' means "no value read"
-        // (firmware >= 1.4.7, METER_VALUE_NONE) and is stored as NULL. In
-        // 'm180' it means "1.8.0 not measured" (firmware >= 1.6.0-t17 with
-        // "Netzbezug" switched off, e.g. a thermometer-only device).
-        if (in_array($field_name, ['temp', 'solar01', 'm180'], true) && $raw === 0x80000000) {
+        // (firmware >= 1.4.7, METER_VALUE_NONE) and is stored as NULL.
+        // Deliberately NOT for 'm180': the old SML parser misreads 1.8.0 as
+        // exactly 0x80000000 in the valTime window every 18 h 12 min (AB4,
+        // TE6). Mapped to NULL it skipped all plausibility checks and was
+        // stored together with the garbage 2.8.0 of the same telegram. A
+        // missing 1.8.0 is sent by leaving m180 out of the manifest (t18+).
+        if (in_array($field_name, ['temp', 'solar01'], true) && $raw === 0x80000000) {
             $raw = null;
         } elseif (in_array($field_name, ['temp', 'solar', 'solar01'], true) && $raw >= 0x80000000) {
             $raw -= 0x100000000;
@@ -177,7 +180,7 @@ for ($i = 0; $i < $dataCount; $i++) {
     // Assign parsed fields to named variables with safe defaults
     $timestamp   = $parsed['ts']    ?? 0;
     // NULL = 1.8.0 not measured: m180 not in the manifest (firmware >=
-    // 1.6.0-t18 with "Netzbezug" off) or sent as 0x80000000 (1.6.0-t17).
+    // 1.6.0-t18 with "Netzbezug" off).
     // array_key_exists, not ??: a NULL 1.8.0 must stay NULL, not become 0.
     $meter       = array_key_exists('m180', $parsed) ? $parsed['m180'] : null;
     $temperature = $parsed['temp']  ?? null; // NULL: not sent or no value read
